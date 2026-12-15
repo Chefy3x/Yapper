@@ -694,6 +694,7 @@ final class VoiceInputCoordinator: ObservableObject {
         let screen = reading.words
         let prompt = TranscriptCorrector.prompt(terms: terms, screenWords: screen)
         if !screen.isEmpty { Log.voice.info("\(screen.count, privacy: .public) words from the screen for respelling") }
+        await transcriber.useVocabulary(VocabularyBoost.hints(terms: terms))
         let heard = try await transcriber.transcribe(samples: samples, prompt: prompt)
         let decoded = Date()
         guard !heard.isEmpty, !Task.isCancelled else { return (heard, "", decoded) }

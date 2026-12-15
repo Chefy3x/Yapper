@@ -137,10 +137,13 @@ protocol Transcribing: AnyObject, Sendable {
     func transcribe(samples: [Float], prompt: String?) async throws -> String
     /// The user started talking: get the model ready to answer fast when they let go.
     func warm() async
+    /// The user's dictionary, for a model that can listen for the words in the audio itself.
+    func useVocabulary(_ hints: [VocabularyHint]) async
 }
 
 extension Transcribing {
     func warm() async {}
+    func useVocabulary(_ hints: [VocabularyHint]) async {}
 }
 
 /// WhisperKit wrapper. Downloads with progress on first use, keeps the pipeline resident while
