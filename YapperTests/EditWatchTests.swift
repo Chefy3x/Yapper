@@ -42,6 +42,21 @@ struct EditWatchTests {
         #expect(watch.learned(isDictionaryWord: known) == [LearnedWord(heard: "cloud", typed: "Claude", makesRule: false)])
     }
 
+    @Test func learnsAFixMadeRightBeforeReturn() {
+        // Fix a word, press Return straight away: the fixed text is seen once, never twice.
+        let app = FakeApp()
+        app.texts = [1: "ask cloud about it"]
+        var box: Int? = 1
+        var watch = EditWatch(delivered: "ask cloud about it", valueAfterPaste: "ask cloud about it")
+        #expect(step(&watch, &box, app, at: 0.25) == nil)
+        app.texts[1] = "ask Claude about it"
+        #expect(step(&watch, &box, app, at: 0.5) == nil)
+        app.texts[1] = ""
+        #expect(step(&watch, &box, app, at: 0.75) == .sent)
+        #expect(watch.changesSeen == 1)
+        #expect(watch.learned(isDictionaryWord: known) == [LearnedWord(heard: "cloud", typed: "Claude", makesRule: false)])
+    }
+
     @Test func findsTheBoxWhenThePasteHadNoneToGiveBack() {
         let app = FakeApp()
         app.texts = [1: "send the fyle now"]
