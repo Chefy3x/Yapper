@@ -9,6 +9,9 @@ struct DeliveryReceipt: Sendable {
     var field: FocusedField?
     /// The field's text right after the paste, the baseline edits are measured against.
     var valueAfter: String?
+    /// The app the text went to, so the edit watch can find its field again when the one it
+    /// was pasted into stops answering, or wasn't readable at all.
+    var appPID: pid_t?
     /// When the focused app took the text: the moment it appeared, for the lag log.
     var readAt: Date?
 }
@@ -131,7 +134,7 @@ struct PasteDelivery: TextDelivering {
     @AXWorker
     private static func paste(_ text: String, vKey: CGKeyCode,
                               landed onLanded: @Sendable () -> Void) throws -> DeliveryReceipt {
-        guard NSWorkspace.shared.frontmostApplication != nil else { throw DeliveryError.noFrontmostApp }
+        guard let app = NSWorkspace.shared.frontmostApplication else { throw DeliveryError.noFrontmostApp }
         let field = FocusedField.current()
         let valueBefore = field?.value
         let pb = NSPasteboard.general
@@ -208,7 +211,7 @@ struct PasteDelivery: TextDelivering {
             restoreIfUnchanged(pb, prior: prior, ourChangeCount: changeCount)
             Log.voice.info("Paste \(how, privacy: .public) after \(Int(Date().timeIntervalSince(postedAt) * 1000), privacy: .public)ms")
             let readAt = promise.reads.first { $0 >= postedAt } ?? (readsBeforePaste > 0 ? postedAt : nil)
-            return DeliveryReceipt(field: field, valueAfter: field?.value, readAt: readAt)
+            return DeliveryReceipt(field: field, valueAfter: field?.value, appPID: app.processIdentifier, readAt: readAt)
         }
         // Nobody read it. The clipboard is the user's: put back what was there (an image, a
         // video, anything) rather than leave the words on it. Paste last transcript recovers them.

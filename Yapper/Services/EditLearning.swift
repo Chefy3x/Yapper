@@ -160,12 +160,119 @@ enum EditLearner {
     }
 }
 
-/// Watches the field a transcript was pasted into for a minute, then learns from what the user
-/// changed. Polls instead of subscribing to AX notifications: Electron apps fire value changes
-/// inconsistently, and a read every 0.75 s costs nothing.
+/// What one look at the watched field found.
+enum FieldRead: Equatable, Sendable {
+    case text(String)
+    /// The app is still in front but neither the field nor its focused element gave any text.
+    case unreadable
+    /// The user went to another app; text read now may be a different conversation.
+    case appInBackground
+}
+
+/// Why a watch ended. Every watch logs one, so a watch can't end without a trace: the silent
+/// endings are how a week of dictations once taught Yapper nothing and left no clue why.
+enum EditWatchEnd: String, Sendable {
+    case noField = "Yapper couldn't find the field it typed into"
+    case secureField = "it was a password field"
+    case appInBackground = "you switched apps"
+    case unreadable = "the field stopped showing its text"
+    case neverShowed = "the field never showed the pasted words"
+    case sent = "the message was sent"
+    case timeUp = "the minute ran out"
+    case newDictation = "a new dictation started"
+}
+
+/// One watch, without the timers and Accessibility calls: feed it what each read found and it
+/// says when to stop, then what was learned.
 ///
 /// Learns only from text that sat still between two reads. A read taken mid-word ("twe" on the
 /// way to "tweak", then Return) once taught Yapper the fragment.
+struct EditWatch: Sendable {
+    /// How long the field may take to show the pasted words. Electron composers (Claude, Slack)
+    /// update their accessible text a beat after the paste lands, so the read right after it
+    /// often doesn't have them yet; requiring them meant no edit there was ever learned.
+    static let baselineWait: TimeInterval = 3
+    /// How long the field may give no text before the watch gives up. Rich-text composers
+    /// (T3 Code, Claude) rebuild their text box as you type; a read can land in between.
+    static let unreadableGrace: TimeInterval = 3
+
+    let delivered: String
+    /// The field's text once it showed the pasted words; nil until then.
+    private(set) var baseline: String?
+    /// The last text that sat still between two reads.
+    private(set) var latest: String
+    private var lastRead: String?
+    private var unreadableSince: TimeInterval?
+
+    init(delivered: String, valueAfterPaste: String?) {
+        self.delivered = delivered
+        let after = valueAfterPaste.flatMap { Self.shows(delivered, in: $0) ? $0 : nil }
+        baseline = after
+        latest = after ?? ""
+        lastRead = after
+    }
+
+    /// `elapsed` is seconds since the paste. Nil: keep watching.
+    mutating func observe(_ read: FieldRead, at elapsed: TimeInterval) -> EditWatchEnd? {
+        switch read {
+        case .appInBackground:
+            return .appInBackground
+        case .unreadable:
+            let since = unreadableSince ?? elapsed
+            unreadableSince = since
+            return elapsed - since >= Self.unreadableGrace ? .unreadable : nil
+        case .text(let value):
+            unreadableSince = nil
+            guard baseline != nil else {
+                if Self.shows(delivered, in: value) {
+                    baseline = value
+                    latest = value
+                    lastRead = value
+                    return nil
+                }
+                return elapsed > Self.baselineWait ? .neverShowed : nil
+            }
+            if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .sent }
+            if value == lastRead { latest = value }   // settled
+            lastRead = value
+            return nil
+        }
+    }
+
+    var wasEdited: Bool { baseline.map { latest != $0 } ?? false }
+
+    func learned(isDictionaryWord: (String) -> Bool) -> [LearnedWord] {
+        guard let baseline else { return [] }
+        return EditLearner.learn(delivered: delivered, baseline: baseline, edited: latest,
+                                 isDictionaryWord: isDictionaryWord)
+    }
+
+    /// Whether the field holds the pasted words. Rich-text composers turn a pasted line break
+    /// into a new paragraph and may report it back as a different run of whitespace.
+    static func shows(_ delivered: String, in value: String) -> Bool {
+        value.contains(delivered) || squeezed(value).contains(squeezed(delivered))
+    }
+
+    private static func squeezed(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// Reads `field`, or the app's focused field when that one stopped answering. Rich-text
+    /// composers (T3 Code's, Claude's) can swap out the element that had focus at the paste,
+    /// and a swapped-out element gives no text from then on; without looking again the watch
+    /// read nothing and ended, every time. The fresh field is returned so later reads use it.
+    static func read<Field>(_ field: Field?, appInFront: Bool, value: (Field) -> String?,
+                            focusedField: () -> Field?) -> (FieldRead, Field?) {
+        guard appInFront else { return (.appInBackground, field) }
+        if let field, let text = value(field) { return (.text(text), field) }
+        if let fresh = focusedField(), let text = value(fresh) { return (.text(text), fresh) }
+        return (.unreadable, field)
+    }
+}
+
+/// Watches the field a transcript was pasted into for a minute, then learns from what the user
+/// changed. Polls instead of subscribing to AX notifications: Electron apps fire value changes
+/// inconsistently, and a read every 0.75 s costs nothing.
 @MainActor
 final class EditWatcher {
     static let watchFor: TimeInterval = 60
@@ -174,74 +281,56 @@ final class EditWatcher {
     /// Words learned from a finished watch, already filtered by `EditLearner`.
     var onLearned: (([LearnedWord]) -> Void)?
 
-    /// How long the field may take to show the pasted words. Electron composers (Claude, Slack)
-    /// update their accessible text a beat after the paste lands, so the read right after it
-    /// often doesn't have them yet; requiring them meant no edit there was ever learned.
-    static let baselineWait: TimeInterval = 3
-
     private var task: Task<Void, Never>?
-    /// The previous read, to tell settled text from text still being typed.
-    private var lastRead: String?
-    /// `baseline` is nil until the field is seen holding the pasted words.
-    private var current: (delivered: String, baseline: String?, latest: String)?
+    private var current: EditWatch?
 
     func watch(_ receipt: DeliveryReceipt, delivered: String) {
         finish()
-        guard let field = receipt.field, !field.isSecure else { return }
-        let after = receipt.valueAfter.flatMap { $0.contains(delivered) ? $0 : nil }
-        current = (delivered, after, after ?? "")
-        lastRead = after
+        guard let pid = receipt.field?.pid ?? receipt.appPID else { return log(.noField) }
+        if receipt.field?.isSecure == true { return log(.secureField) }
+        current = EditWatch(delivered: delivered, valueAfterPaste: receipt.valueAfter)
+        let pasted = receipt.field
         task = Task { [weak self] in
+            var field = pasted
             let started = Date()
-            var poll = after == nil ? 0.25 : Self.pollEvery
             while Date().timeIntervalSince(started) < Self.watchFor {
-                try? await Task.sleep(for: .seconds(poll))
+                let waiting = self?.current?.baseline == nil
+                try? await Task.sleep(for: .seconds(waiting ? 0.25 : Self.pollEvery))
                 if Task.isCancelled { return }
-                let snapshot = await Self.read(field)
+                let (read, seen) = await Self.read(field, pid: pid)
+                field = seen
                 guard let self, !Task.isCancelled else { return }
-                guard let value = snapshot else { break }   // focus moved to another app, or the field went away
-                if self.current?.baseline == nil {
-                    if value.contains(delivered) {
-                        self.current?.baseline = value
-                        self.current?.latest = value
-                        self.lastRead = value
-                        poll = Self.pollEvery
-                    } else if Date().timeIntervalSince(started) > Self.baselineWait {
-                        Log.voice.notice("Edit watch: the field never showed the pasted words")
-                        self.current = nil
-                        break
-                    }
-                    continue
+                if let end = self.current?.observe(read, at: Date().timeIntervalSince(started)) {
+                    return self.finish(end)
                 }
-                if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { break }   // sent
-                if value == self.lastRead { self.current?.latest = value }   // settled
-                self.lastRead = value
             }
-            self?.finish()
+            self?.finish(.timeUp)
         }
     }
 
-    /// A new dictation is starting, or the watch ran out: learn from the last text seen.
-    func finish() {
+    /// A new dictation is starting, or the watch ended: learn from the last text seen.
+    func finish(_ end: EditWatchEnd = .newDictation) {
         task?.cancel()
         task = nil
         guard let watched = current else { return }
         current = nil
-        guard let baseline = watched.baseline else { return }
-        let learned = EditLearner.learn(delivered: watched.delivered, baseline: baseline,
-                                        edited: watched.latest, isDictionaryWord: { WordKnowledge.isDictionaryWord($0) })
-        if watched.latest != baseline {
-            Log.voice.notice("Edit watch: the dictation was edited; learned \(learned.count, privacy: .public) word(s)")
-        }
+        let learned = watched.learned { WordKnowledge.isDictionaryWord($0) }
+        Log.voice.notice("Edit watch ended: \(end.rawValue, privacy: .public); \(watched.baseline == nil ? "never saw the pasted words" : watched.wasEdited ? "edited" : "not edited", privacy: .public); learned \(learned.count, privacy: .public) word(s)")
         guard !learned.isEmpty else { return }
         onLearned?(learned)
     }
 
+    private func log(_ end: EditWatchEnd) {
+        Log.voice.notice("Edit watch skipped: \(end.rawValue, privacy: .public)")
+    }
+
     @AXWorker
-    private static func read(_ field: FocusedField) -> String? {
+    private static func read(_ field: FocusedField?, pid: pid_t) -> (FieldRead, FocusedField?) {
         // Only while the user is still in that app; text read from a backgrounded field may
         // be a different conversation by now.
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == field.pid else { return nil }
-        return field.value
+        let inFront = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+        return EditWatch.read(field, appInFront: inFront, value: { $0.value }, focusedField: {
+            FocusedField.current().flatMap { $0.pid == pid && !$0.isSecure ? $0 : nil }
+        })
     }
 }
