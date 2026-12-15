@@ -1,5 +1,5 @@
 import Testing
-@testable import Yapper
+import Foundation
 
 struct PunctuationTests {
     private func finish(_ s: String, _ mode: FormatMode = .chat) -> String { Punctuation.finish(s, mode: mode) }

@@ -29,7 +29,7 @@ settings:
 packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
-    from: "2.9.4"
+    from: "2.11.0"
   # Local speech-to-text for Voice In (hold the talk key to talk). CoreML, on-device, no network
   # once the model is downloaded. Pinned exact: the 1.x line renamed the package and moved APIs.
   WhisperKit:
@@ -43,7 +43,7 @@ packages:
   # the Parakeet weights are CC-BY-4.0 and credited in Settings → About.
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio
-    exactVersion: "0.17.5"
+    exactVersion: "0.17.7"
 schemes:
   Yapper:
     build:
