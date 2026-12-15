@@ -21,7 +21,7 @@ fi
 
 NOTARY_PROFILE="${NOTARY_PROFILE:-yapper-notary}"
 NOTARIZE="${NOTARIZE:-1}"
-SPARKLE_VERSION="2.9.4"
+SPARKLE_VERSION="2.11.0"
 OUT="build/release"
 APP="$OUT/export/Yapper.app"
 DMG="$OUT/Yapper.dmg"
