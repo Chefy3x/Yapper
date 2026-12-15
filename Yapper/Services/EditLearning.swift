@@ -185,8 +185,9 @@ enum EditWatchEnd: String, Sendable {
 /// One watch, without the timers and Accessibility calls: feed it what each read found and it
 /// says when to stop, then what was learned.
 ///
-/// Learns only from text that sat still between two reads. A read taken mid-word ("twe" on the
-/// way to "tweak", then Return) once taught Yapper the fragment.
+/// While the user types, learns only from text that sat still between two reads: a read taken
+/// mid-word ("twe" on the way to "tweak") once taught Yapper the fragment. When the message is
+/// sent, the last read counts as is, since a fix right before Return never sits still.
 struct EditWatch: Sendable {
     /// How long the field may take to show the pasted words. Electron composers (Claude, Slack)
     /// update their accessible text a beat after the paste lands, so the read right after it
@@ -202,6 +203,8 @@ struct EditWatch: Sendable {
     /// The last text that sat still between two reads.
     private(set) var latest: String
     private var lastRead: String?
+    /// How many times the text changed after the paste showed up, for the log.
+    private(set) var changesSeen = 0
     private var unreadableSince: TimeInterval?
 
     init(delivered: String, valueAfterPaste: String?) {
@@ -232,7 +235,16 @@ struct EditWatch: Sendable {
                 }
                 return elapsed > Self.baselineWait ? .neverShowed : nil
             }
-            if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .sent }
+            if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // Sent. A fix typed just before Return never sat still for two reads, so the
+                // settled text alone missed it every time: fix a word, press Return, learn nothing.
+                // The last read before sending is at most one poll old: take it.
+                if let last = lastRead, !last.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    latest = last
+                }
+                return .sent
+            }
+            if value != lastRead { changesSeen += 1 }
             if value == lastRead { latest = value }   // settled
             lastRead = value
             return nil
@@ -272,11 +284,13 @@ struct EditWatch: Sendable {
 
 /// Watches the field a transcript was pasted into for a minute, then learns from what the user
 /// changed. Polls instead of subscribing to AX notifications: Electron apps fire value changes
-/// inconsistently, and a read every 0.75 s costs nothing.
+/// inconsistently, and a read every 0.25 s costs nothing.
 @MainActor
 final class EditWatcher {
     static let watchFor: TimeInterval = 60
-    static let pollEvery: TimeInterval = 0.75
+    /// Fast enough that the read before Return is recent: a fix is taken from it when the
+    /// message is sent (`EditWatch.observe`). A read is one Accessibility call.
+    static let pollEvery: TimeInterval = 0.25
 
     /// Words learned from a finished watch, already filtered by `EditLearner`.
     var onLearned: (([LearnedWord]) -> Void)?
@@ -315,7 +329,7 @@ final class EditWatcher {
         guard let watched = current else { return }
         current = nil
         let learned = watched.learned { WordKnowledge.isDictionaryWord($0) }
-        Log.voice.notice("Edit watch ended: \(end.rawValue, privacy: .public); \(watched.baseline == nil ? "never saw the pasted words" : watched.wasEdited ? "edited" : "not edited", privacy: .public); learned \(learned.count, privacy: .public) word(s)")
+        Log.voice.notice("Edit watch ended: \(end.rawValue, privacy: .public); \(watched.baseline == nil ? "never saw the pasted words" : watched.wasEdited ? "edited" : "not edited", privacy: .public); saw \(watched.changesSeen, privacy: .public) change(s); learned \(learned.count, privacy: .public) word(s)")
         guard !learned.isEmpty else { return }
         onLearned?(learned)
     }
