@@ -43,7 +43,7 @@ packages:
   # the Parakeet weights are CC-BY-4.0 and credited in Settings → About.
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio
-    exactVersion: "0.17.7"
+    exactVersion: "0.18.7"
 schemes:
   Yapper:
     build:

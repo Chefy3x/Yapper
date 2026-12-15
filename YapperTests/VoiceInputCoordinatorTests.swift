@@ -27,8 +27,10 @@ struct VoiceInputCoordinatorTests {
         private(set) var calls = 0
         private(set) var lastPrompt: String?
         private(set) var lastSampleCount = 0
+        private(set) var vocabulary: [VocabularyHint]?
         init(modelID: String) { self.modelID = modelID }
         func prepare() async throws {}
+        func useVocabulary(_ hints: [VocabularyHint]) async { vocabulary = hints }
         func transcribe(samples: [Float], prompt: String?) async throws -> String {
             calls += 1; lastPrompt = prompt; lastSampleCount = samples.count; return result
         }
@@ -266,6 +268,17 @@ struct VoiceInputCoordinatorTests {
         #expect(rig.transcriber.lastPrompt == "Yapper.")
         #expect(rig.vocabulary.lastTranscript?.original == "open yap her now")
         #expect(rig.vocabulary.lastTranscript?.delivered == "open Yapper now")
+    }
+
+    @Test func dictionaryWordsReachTheSpeechModelBeforeItDecodes() async {
+        let rig = makeRig()
+        await settle()
+        rig.vocabulary.addTerm("Zephyra")
+        rig.coordinator.beginPushToTalk()
+        await settle(0.4)
+        rig.coordinator.endPushToTalk()
+        await waitUntil(rig.delivered.delivered.count == 1)
+        #expect(rig.transcriber.vocabulary?.map(\.text) == ["Zephyra"])
     }
 
     // MARK: Hands-free

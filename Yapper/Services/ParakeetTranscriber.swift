@@ -7,7 +7,7 @@ import FluidAudio
 /// faster (0.08 s against 0.79 s for a typical dictation), so it's the default on Apple Silicon.
 /// Two differences from Whisper are handled here: it writes numbers as words ("twenty one oh
 /// four"), which FluidAudio's inverse text normalisation turns back into digits, and it takes
-/// no prompt, which costs nothing because Yapper applies vocabulary after decoding anyway.
+/// no prompt: the dictionary reaches it through FluidAudio's vocabulary boosting instead.
 actor ParakeetTranscriber: Transcribing {
     let model: WhisperModel
     nonisolated var modelID: String { model.id }
@@ -24,6 +24,8 @@ actor ParakeetTranscriber: Transcribing {
     private var speaker: SpeakerEmbedder?
     private var voicePrint: VoicePrint
     private let voicePrintStore: VoicePrintStore
+    /// The user's dictionary words, listened for in the audio (`VocabularyBoost`).
+    private let booster = VocabularyBooster()
 
     /// Idle longer than this and the Neural Engine has let the model go cold: a day of the
     /// user's dictations took 0.11 s to decode within 30 s of the last one, 0.31–0.41 s after.
@@ -124,10 +126,15 @@ actor ParakeetTranscriber: Transcribing {
         guard Self.hasSignal(samples) else { return "" }
         var state = TdtDecoderState.make(decoderLayers: Self.version.decoderLayers)
         let result = try await manager.transcribe(samples, decoderState: &state)
-        let words = buildWordTimings(from: result.tokenTimings ?? [])
+        var words = buildWordTimings(from: result.tokenTimings ?? [])
             .map { BackgroundSpeechGate.Word(text: $0.word, start: $0.startTime, end: $0.endTime) }
-        let levels = BackgroundSpeechGate.levels(of: words, samples: samples)
         var raw = result.text
+        if let boosted = await booster.rescore(text: result.text, tokenTimings: result.tokenTimings ?? [], samples: samples) {
+            raw = boosted.text
+            words = VocabularyBoost.apply(VocabularyBoost.swaps(from: boosted), to: words)
+            Log.voice.notice("Vocabulary boost swapped in \(boosted.replacements.filter(\.shouldReplace).count, privacy: .public) dictionary word(s)")
+        }
+        let levels = BackgroundSpeechGate.levels(of: words, samples: samples)
         if let speaker, voicePrint.isReady {
             let voice = voicePrint
             let gated = BackgroundSpeechGate.keptWords(words, levels: levels, samples: samples) {
@@ -146,6 +153,10 @@ actor ParakeetTranscriber: Transcribing {
         let seconds = Double(samples.count) / AudioCapture.targetSampleRate
         Log.voice.notice("Parakeet transcribed \(String(format: "%.1f", seconds), privacy: .public)s of audio in \(String(format: "%.2f", Date().timeIntervalSince(started)), privacy: .public)s → \(text.count, privacy: .public) chars")
         return text
+    }
+
+    func useVocabulary(_ hints: [VocabularyHint]) async {
+        await booster.use(hints)
     }
 
     /// Adds this dictation's loud words, the user near the mic, to the voice print.
