@@ -195,6 +195,19 @@ struct RespellTests {
         #expect(respell("ask yapper about it", ["Yapper"]) == "ask Yapper about it")
     }
 
+    @Test func givesANameOfSeveralWordsItsSpelling() {
+        // "Claude Code" was in the dictionary and still kept coming out
+        // "Claude code".
+        let dictionary = ["Claude Code", "Final Cut"]
+        #expect(respell("open Claude code in the terminal", dictionary) == "open Claude Code in the terminal")
+        #expect(respell("cut it in the final cut app.", dictionary)
+                == "cut it in the Final Cut app.")
+        #expect(respell("open claude  code, and", dictionary) == "open Claude Code, and")
+        // Only the whole run: one of its words alone stays as heard.
+        #expect(respell("the final take", dictionary) == "the final take")
+        #expect(respell("the cloud code", dictionary) == "the cloud code")
+    }
+
     @Test func neverRespellsOrdinaryWords() {
         #expect(respell("ask cloud about it", ["Claude"]) == "ask cloud about it")
         #expect(respell("the apple", ["Apple"]) == "the apple")

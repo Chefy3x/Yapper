@@ -226,8 +226,12 @@ enum TranscriptCorrector {
     ///   • a word that matches a candidate except for case takes the candidate's case, unless
     ///     the word is an ordinary one ("apple" stays a fruit even with "Apple" on screen);
     ///   • a word the dictionary doesn't know, close in spelling to exactly one candidate,
-    ///     becomes it ("Vercell" → "Vercel"). Ordinary words are never respelled.
+    ///     becomes it ("Vercell" → "Vercel"). Ordinary words are never respelled;
+    ///   • a name of two or more words heard in other capitals takes the candidate's
+    ///     ("claude code" → "Claude Code"). The whole run must match, which is specific enough
+    ///     even when each word alone is an ordinary one.
     static func respell(_ text: String, candidates: [String], isDictionaryWord: (String) -> Bool) -> String {
+        let text = matchPhraseCase(text, candidates: candidates)
         let single = candidates.filter { !$0.contains(" ") && $0.count >= 3 }
         guard !single.isEmpty else { return text }
         var byLower: [String: String] = [:]
@@ -270,6 +274,24 @@ enum TranscriptCorrector {
             if distinct.count == 1, let match = close.first { tokens[index] = p.lead + match + p.trail }
         }
         return tokens.joined(separator: " ")
+    }
+
+    /// Multi-word candidates found in any case become the candidate's spelling, longest first so
+    /// "Claude Code" wins over a shorter name inside it. Spacing between the words is kept loose
+    /// because the speech model sometimes doubles it.
+    private static func matchPhraseCase(_ text: String, candidates: [String]) -> String {
+        let phrases = Set(candidates.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") })
+            .filter { $0.contains(" ") }
+            .sorted { $0.count > $1.count }
+        var out = text
+        for phrase in phrases {
+            let words = phrase.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
+            let pattern = "(?<![\\p{L}\\p{N}])" + words.joined(separator: "\\s+") + "(?![\\p{L}\\p{N}])"
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            let template = NSRegularExpression.escapedTemplate(for: phrase)
+            out = regex.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: template)
+        }
+        return out
     }
 
     /// The same name misheard: a letter or two off and about the same length. Much tighter than
