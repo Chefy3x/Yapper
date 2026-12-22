@@ -15,6 +15,8 @@ final class VoiceToastModel: ObservableObject {
         case copied
         /// Pasting again didn't land either; the words are on the clipboard now.
         case stillMissed
+        /// A reading stopped or changed voice, and why.
+        case notice(String)
     }
 
     @Published var kind: Kind?
@@ -68,6 +70,11 @@ final class VoiceToastPresenter {
     func learned(_ words: [String]) {
         guard !words.isEmpty else { return }
         show(.learned(words), for: 6)
+    }
+
+    func notice(_ text: String) {
+        guard pending == nil else { return }   // a missed paste is still holding your words
+        show(.notice(text), for: 10)
     }
 
     /// Waits for the pill's reaction to finish and the pill to close (0.4 s + 0.16 s), then offers
@@ -212,19 +219,22 @@ struct VoiceToastCapsule: View {
             Text(message)
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(.white.opacity(0.92))
-                .lineLimit(1)
+                .lineLimit(isNotice ? 2 : 1)
                 .truncationMode(.middle)
+                .frame(maxWidth: isNotice ? 380 : nil, alignment: .leading)
             buttons
         }
         .padding(.leading, 14)
         .padding(.trailing, hasButtons ? 6 : 16)
-        .frame(height: 34)
+        .frame(height: isNotice ? 42 : 34)
         .background(Capsule(style: .continuous).fill(Brand.ink.opacity(0.96)))
         .overlay(Capsule(style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
         .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
         .environment(\.colorScheme, .dark)
         .fixedSize()
     }
+
+    private var isNotice: Bool { if case .notice = kind { true } else { false } }
 
     private var message: String {
         switch kind {
@@ -234,6 +244,7 @@ struct VoiceToastCapsule: View {
         case .pasted: return "Pasted"
         case .copied: return "Copied"
         case .stillMissed: return "Copied instead. Press ⌘V"
+        case .notice(let text): return text
         }
     }
 
@@ -253,7 +264,7 @@ struct VoiceToastCapsule: View {
     private var symbol: String {
         switch kind {
         case .learned: "character.book.closed"
-        case .missedPaste, .stillMissed: "exclamationmark.circle"
+        case .missedPaste, .stillMissed, .notice: "exclamationmark.circle"
         case .pasting: ""
         case .pasted: "checkmark"
         case .copied: "doc.on.clipboard"

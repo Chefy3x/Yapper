@@ -156,7 +156,6 @@ struct TranscriptView: View {
                 Text(line.text)
                     .font(Tape.mono(11, isCurrent ? .semibold : .regular))
                     .foregroundStyle(color(current: isCurrent, past: isPast, line: line))
-                    .strikethrough(line.isFailed, color: Tape.faint)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -181,15 +180,13 @@ struct TranscriptView: View {
         }
         .buttonStyle(.plain)
         .onHover { hoveredID = $0 ? line.id : (hoveredID == line.id ? nil : hoveredID) }
-        .help(line.isFailed ? "This part failed to synthesize"
-              : (line.isLoaded ? "Jump to \(Self.stamp(line.start))"
-                 : "Jump to \(Self.stamp(line.start)) — not loaded yet, the deck will buffer here"))
+        .help(line.isLoaded ? "Jump to \(Self.stamp(line.start))"
+              : "Jump to \(Self.stamp(line.start)) — not loaded yet, the deck will buffer here")
     }
 
     /// Spoken lines recede, the unread stay bright, and anything not yet synthesized sits between
     /// the two — visibly there, visibly not ready.
     private func color(current: Bool, past: Bool, line: SentenceStreamPlayer.TranscriptLine) -> Color {
-        if line.isFailed { return Tape.cream.opacity(0.26) }
         if current { return Tape.yellow }
         if !line.isLoaded { return Tape.cream.opacity(0.32) }
         return past ? Tape.cream.opacity(0.50) : Tape.cream.opacity(0.86)

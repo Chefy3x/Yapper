@@ -78,19 +78,21 @@ final class DictationHistoryStore: ObservableObject {
     static let maxEntries = 5_000
 
     let audioDir: URL
-    private let fileURL: URL
+    /// A damaged original is being kept, for as long as `prune` allows.
+    @Published private(set) var hasBackup = false
+    private var file: SavedFile<[Dictation]>
+    /// Set when the file on disk couldn't be read.
+    var damage: FileDamage? { file.damage }
 
     /// `directory` overrides where the store lives; tests use a temp dir.
     init(directory: URL? = nil) {
         let dir = directory ?? Self.defaultDirectory()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        fileURL = dir.appendingPathComponent("dictations.json")
+        file = SavedFile(url: dir.appendingPathComponent("dictations.json"), encoder: Self.encoder, decoder: Self.decoder)
         audioDir = dir.appendingPathComponent("Dictations", isDirectory: true)
         try? FileManager.default.createDirectory(at: audioDir, withIntermediateDirectories: true)
-        if let data = try? Data(contentsOf: fileURL),
-           let decoded = try? Self.decoder.decode([Dictation].self, from: data) {
-            entries = decoded
-        }
+        entries = file.load() ?? []
+        hasBackup = !file.backups.isEmpty
     }
 
     static func defaultDirectory() -> URL {
@@ -144,6 +146,8 @@ final class DictationHistoryStore: ObservableObject {
         for entry in entries { deleteAudio(entry) }
         entries.removeAll()
         save()
+        file.deleteBackups()
+        hasBackup = false
         sweepOrphanAudio()
     }
 
@@ -168,6 +172,13 @@ final class DictationHistoryStore: ObservableObject {
             changed = true
         }
         if changed { save() }
+        guard hasBackup else { return }
+        if let window = retention.interval {
+            file.deleteBackups(olderThan: now.addingTimeInterval(-window), dateKey: "at")
+            hasBackup = !file.backups.isEmpty
+        }
+        // Its recordings are in no list, so they go by their own age, or with the backup.
+        sweepOrphanAudio(before: hasBackup ? audioCutoff : .distantFuture)
     }
 
     // MARK: Audio
@@ -203,14 +214,22 @@ final class DictationHistoryStore: ObservableObject {
         }
     }
 
-    /// Recordings no entry points at: a crash between writing the audio and the list.
+    /// Recordings no entry points at: a crash between writing the audio and the list. While a
+    /// damaged list is kept they may be its recordings, so `prune` decides about those.
     func sweepOrphanAudio() {
+        if !hasBackup { sweepOrphanAudio(before: .distantFuture) }
+    }
+
+    private func sweepOrphanAudio(before cutoff: Date) {
         let known = Set(entries.compactMap(\.audioFileName))
         let files = (try? FileManager.default.contentsOfDirectory(atPath: audioDir.path)) ?? []
         for file in files where file.hasSuffix(".wav") && !known.contains(file) {
             let id = UUID(uuidString: String(file.dropLast(4)))
             if let id, pendingAudio[id] != nil { continue }
-            try? FileManager.default.removeItem(at: audioDir.appendingPathComponent(file))
+            let url = audioDir.appendingPathComponent(file)
+            let written = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if let written, written >= cutoff { continue }
+            try? FileManager.default.removeItem(at: url)
         }
     }
 
@@ -244,8 +263,5 @@ final class DictationHistoryStore: ObservableObject {
         return d
     }()
 
-    private func save() {
-        guard let data = try? Self.encoder.encode(entries) else { return }
-        try? data.write(to: fileURL, options: .atomic)
-    }
+    private func save() { file.save(entries) }
 }

@@ -17,6 +17,10 @@ final class TTSCoordinator: ObservableObject {
     /// Number of items waiting behind the currently-playing one (Conversation Mode queue).
     @Published private(set) var queueCount: Int = 0
 
+    /// Something about the current reading the user should know: why it stopped, or why the Mac
+    /// voice took over.
+    var onNotice: ((String) -> Void)?
+
     private struct QueueItem {
         let item: ReadingItem
         let voice: VoicePreset
@@ -41,11 +45,16 @@ final class TTSCoordinator: ObservableObject {
         }
     }
 
+    func isActive(_ player: SentenceStreamPlayer) -> Bool {
+        if case .streaming(let s) = active { s === player } else { false }
+    }
+
     func pauseOrResume() {
         switch active {
         case .streaming(let s):
             if s.state == .playing { s.pause() }
             else if s.state == .paused { s.resume() }
+            else if case .failed = s.state { s.resume() }   // try again from where it stopped
         case .native(let n):
             if n.state == .speaking { n.pause() }
             else if n.state == .paused { n.resume() }
@@ -157,6 +166,10 @@ final class TTSCoordinator: ObservableObject {
         let player = SentenceStreamPlayer(existingFile: fileURL, text: text)
         player.setRate(Float(settings.playbackRate))
         player.onFinish = { [weak self] in self?.active = nil }
+        player.onStopped = { [weak self] message in
+            self?.active = nil   // the file is all there is, so there's nothing to try again
+            self?.onNotice?(message)
+        }
         active = .streaming(player)
         player.start()
     }
@@ -183,11 +196,14 @@ final class TTSCoordinator: ObservableObject {
             self?.active = nil
             if advanceOnFinish { self?.startNextFromQueue() }
         }
-        player.onFailure = { [weak self] in
+        // It stays the active reading, so play carries on from the part that's missing.
+        player.onStopped = { [weak self] message in self?.onNotice?("Reading stopped. " + message) }
+        player.onFailure = { [weak self] reason in
             // Couldn't synthesize the first segment — fall back to the native voice.
             Log.tts.error("\(voice.provider.rawValue, privacy: .public) synth failed; falling back to native voice.")
             self?.active = nil
             self?.startNative(text: text, voice: voice, advanceOnFinish: advanceOnFinish)
+            self?.onNotice?(reason + " Reading in the Mac voice instead.")
         }
         active = .streaming(player)
         player.start()

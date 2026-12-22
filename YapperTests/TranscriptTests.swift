@@ -54,7 +54,7 @@ struct TranscriptTests {
 
     @Test func nothingIsLoadedBeforeSynthesisRuns() {
         let p = player(for: "One. Two.")
-        #expect(p.transcript.allSatisfy { !$0.isLoaded && !$0.isFailed })
+        #expect(p.transcript.allSatisfy { !$0.isLoaded })
     }
 
     @Test func emptyTextHasNoTranscript() {

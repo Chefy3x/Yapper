@@ -16,6 +16,40 @@ struct ElevenLabsClient {
             case .transport(let e): e.localizedDescription
             }
         }
+
+        /// What to tell the user, and whether asking again by itself could help.
+        /// Codes: https://elevenlabs.io/docs/eleven-api/resources/errors
+        var speechFailure: SpeechFailure {
+            switch self {
+            case .missingAPIKey:
+                return SpeechFailure(reason: "No ElevenLabs key is set up.", isBrief: false)
+            case .transport(let error):
+                let offline = (error as? URLError)?.code == .notConnectedToInternet
+                return SpeechFailure(reason: offline ? "There's no internet connection." : "Yapper couldn't reach ElevenLabs.",
+                                     isBrief: true)
+            case .http(let status, let body):
+                let code = Self.code(in: body)
+                // Older accounts still get "quota_exceeded", sent as a 401.
+                if code == "insufficient_credits" || code == "quota_exceeded" {
+                    return SpeechFailure(reason: "ElevenLabs is out of credit.", isBrief: false)
+                }
+                switch status {
+                case 401: return SpeechFailure(reason: "ElevenLabs didn't accept your key.", isBrief: false)
+                case 402: return SpeechFailure(reason: "ElevenLabs needs a payment.", isBrief: false)
+                case 403: return SpeechFailure(reason: "Your ElevenLabs plan can't use this voice.", isBrief: false)
+                case 404: return SpeechFailure(reason: "ElevenLabs can't find this voice.", isBrief: false)
+                case 408, 429, 500...: return SpeechFailure(reason: "ElevenLabs is busy.", isBrief: true)
+                default: return SpeechFailure(reason: "ElevenLabs couldn't read this part.", isBrief: false)
+                }
+            }
+        }
+
+        /// `detail.code`, or the older `detail.status`.
+        private static func code(in body: String?) -> String? {
+            guard let body, let json = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
+                  let detail = json["detail"] as? [String: Any] else { return nil }
+            return detail["code"] as? String ?? detail["status"] as? String
+        }
     }
 
     /// Prosody controls sent with every request. If omitted, ElevenLabs uses the voice's stored
@@ -121,6 +155,7 @@ struct ElevenLabsClient {
 
         var request = URLRequest(url: components.url!)
         request.httpMethod = "POST"
+        request.timeoutInterval = 30   // with no data at all; audio normally starts within a second
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("audio/mpeg", forHTTPHeaderField: "Accept")
         request.setValue(apiKey, forHTTPHeaderField: "xi-api-key")

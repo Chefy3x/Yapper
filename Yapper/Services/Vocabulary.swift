@@ -67,11 +67,15 @@ final class VocabularyStore: ObservableObject {
         var heardAs: [String: [String]]?
     }
 
-    private let url: URL
+    private let saved: SavedFile<File>
+    /// Set when the file on disk couldn't be read.
+    var damage: FileDamage? { saved.damage }
+    private var backupsHoldLastTranscript = true
 
     init(url: URL? = nil) {
-        self.url = url ?? Self.defaultURL()
-        let file = (try? Data(contentsOf: self.url)).flatMap { try? JSONDecoder().decode(File.self, from: $0) } ?? File()
+        var saved = SavedFile<File>(url: url ?? Self.defaultURL())
+        let file = saved.load() ?? File()
+        self.saved = saved
         terms = file.terms
         replacements = file.replacements
         heardAs = file.heardAs ?? [:]
@@ -121,6 +125,11 @@ final class VocabularyStore: ObservableObject {
     func record(original: String, delivered: String) {
         lastTranscript = LastTranscript(original: original, delivered: delivered, at: Date())
         save()
+        // The latest dictation is only ever kept until the next one, in a damaged original too.
+        if backupsHoldLastTranscript {
+            saved.blankInBackups(key: "lastTranscript")
+            backupsHoldLastTranscript = false
+        }
     }
 
     /// The user edited the last transcript into what they meant. Every word-run that changed
@@ -195,9 +204,7 @@ final class VocabularyStore: ObservableObject {
     private func save() {
         let file = File(terms: terms, replacements: replacements, lastTranscript: lastTranscript,
                         termOrigins: termOrigins.isEmpty ? nil : termOrigins, heardAs: heardAs.isEmpty ? nil : heardAs)
-        if let data = try? JSONEncoder().encode(file) {
-            try? data.write(to: url, options: .atomic)
-        }
+        saved.save(file)
     }
 }
 

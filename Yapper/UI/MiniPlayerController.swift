@@ -193,6 +193,8 @@ final class MiniPlayerController: NSObject {
             .sink { [weak self] s in
                 guard let self else { return }
                 switch s {
+                case .failed where self.state?.tts.isActive(streamer) == true:
+                    self.dismissTask?.cancel()   // stopped partway: stay up to say why and offer play
                 case .finished, .failed, .idle:
                     self.scheduleAutoDismiss()
                 default:
