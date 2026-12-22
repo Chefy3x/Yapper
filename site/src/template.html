@@ -119,6 +119,7 @@ p{margin:0}
 .btn--primary:hover{background:var(--btn-hover);transform:translateY(-1px);box-shadow:0 8px 18px -8px rgba(20,20,18,.45),var(--shadow-btn)}
 .btn--secondary{background:var(--surface);color:var(--ink);border-color:var(--line-2);box-shadow:var(--shadow-sm)}
 .btn--secondary:hover{border-color:rgba(20,20,18,.28);transform:translateY(-1px)}
+.btn--paused{background:rgba(20,20,18,.05);color:var(--ink-2);border:1px dashed var(--line-2);cursor:default}
 .btn--sm{height:38px;padding:0 16px;font-size:14px}
 .btn-row{display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap}
 .fineprint{margin-top:16px;font-size:13px;color:var(--muted)}
@@ -600,7 +601,7 @@ footer{margin-top:64px;border-top:1px solid var(--line);padding:28px 0 40px}
       <a href="https://github.com/Chefy3x/Yapper">GitHub</a>
     </div>
     <div class="nav-cta">
-      <a class="btn btn--primary btn--sm" href="https://github.com/Chefy3x/Yapper/releases/latest/download/Yapper.dmg">Download</a>
+      <span class="btn btn--paused btn--sm">Downloads paused</span>
     </div>
   </div>
 </nav>
@@ -619,13 +620,10 @@ footer{margin-top:64px;border-top:1px solid var(--line);padding:28px 0 40px}
     right where your cursor is.</p>
 
     <div class="btn-row" id="download">
-      <a class="btn btn--primary" href="https://github.com/Chefy3x/Yapper/releases/latest/download/Yapper.dmg">
-        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        Download for macOS
-      </a>
+      <span class="btn btn--paused">Downloads paused</span>
       <a class="btn btn--secondary" href="https://github.com/Chefy3x/Yapper">Source on GitHub</a>
     </div>
-    <p class="fineprint">Free &amp; open source · macOS 14+ · Apple silicon &amp; Intel · <a href="#first-open">one extra click the first time</a></p>
+    <p class="fineprint">Free &amp; open source · macOS 14+ · Apple silicon &amp; Intel</p>
 
     <!-- the Loud Mouth on a real Mac screen: the bottom of a MacBook display with a Pexels desktop photo
          as wallpaper and a real Dock captured from the machine. The pill sits where the app puts it,
@@ -827,9 +825,9 @@ footer{margin-top:64px;border-top:1px solid var(--line);padding:28px 0 40px}
       <h2>Talking in a minute.</h2>
     </div>
     <div class="steps">
-      <div class="card step"><span class="n">1</span><h3>Download</h3>
-        <p>Drag Yapper into Applications and open it. The first time, macOS asks you to OK it once
-        (<a href="#first-open">how</a>). From then on it keeps itself up to date.</p></div>
+      <div class="card step"><span class="n">1</span><h3>Install</h3>
+        <p>Downloads are paused for now. Already have Yapper? Drag it into Applications and open it. The first time, macOS asks you to OK it once
+        (<a href="#first-open">how</a>).</p></div>
       <div class="card step"><span class="n">2</span><h3>Follow the guide</h3>
         <p>The first-run guide gets you through the Accessibility permission, has you read real text
         once so the first one lands, then sets up Voice In: the mic and a one-time speech model.</p></div>
@@ -1019,7 +1017,7 @@ footer{margin-top:64px;border-top:1px solid var(--line);padding:28px 0 40px}
       </details>
       <details>
         <summary>Will it run on my Mac?</summary>
-        <p>macOS 14 Sonoma or later, on Apple silicon or Intel — it's one universal download. Parakeet
+        <p>macOS 14 Sonoma or later, on Apple silicon or Intel — it's one universal app. Parakeet
         and smart formatting need Apple silicon; Intel Macs dictate with Whisper.</p>
       </details>
       <details>
@@ -1036,16 +1034,13 @@ footer{margin-top:64px;border-top:1px solid var(--line);padding:28px 0 40px}
     <img class="cta-tape" src="__TAPE__" alt="The Yapper cassette — hand-labeled, Side A, C-90" draggable="false">
     <span class="eyebrow"><span class="ctr">090</span>end of the reel</span>
     <h2>Take the tape home.</h2>
-    <p class="lead">Free and open source. One download, one permission, and your AI starts talking —
+    <p class="lead">Free and open source. One permission, and your AI starts talking —
     and you can talk back.</p>
     <div class="btn-row">
-      <a class="btn btn--primary" href="https://github.com/Chefy3x/Yapper/releases/latest/download/Yapper.dmg">
-        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        Download for macOS
-      </a>
+      <span class="btn btn--paused">Downloads paused</span>
       <a class="btn btn--secondary" href="https://github.com/Chefy3x/Yapper">Source on GitHub</a>
     </div>
-    <p class="fineprint">Free &amp; open source · macOS 14+ · Apple silicon &amp; Intel · <a href="#first-open">one extra click the first time</a></p>
+    <p class="fineprint">Free &amp; open source · macOS 14+ · Apple silicon &amp; Intel</p>
   </section>
 
   <!-- ======================= footer ======================= -->
@@ -1053,7 +1048,7 @@ footer{margin-top:64px;border-top:1px solid var(--line);padding:28px 0 40px}
     <div class="foot-inner">
       <span class="mono">YAPPER · C-90 · POSITION A</span>
       <span>© 2026 Yapper · made for macOS · this page contains no cloud</span>
-      <span class="foot-links"><a href="privacy.html">Privacy &amp; credits</a><a href="https://github.com/Chefy3x/Yapper">GitHub</a><a href="https://github.com/Chefy3x/Yapper/releases">Release notes</a></span>
+      <span class="foot-links"><a href="privacy.html">Privacy &amp; credits</a><a href="https://github.com/Chefy3x/Yapper">GitHub</a></span>
     </div>
   </footer>
 
