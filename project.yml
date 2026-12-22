@@ -41,9 +41,12 @@ packages:
     path: Vendor/LlamaCpp
   # Parakeet speech-to-text (Core ML, Neural Engine) and inverse text normalisation. Apache-2.0;
   # the Parakeet weights are CC-BY-4.0 and credited in Settings → About.
+  # Naming the traits leaves out "TTS": Yapper doesn't use it, and it would bundle a word list
+  # made with eSpeak NG (GPL-3.0). scripts/check-credits.sh fails if that ever ships again.
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio
     exactVersion: "0.18.7"
+    traits: [NemoTextProcessing, Diarizer]
 schemes:
   Yapper:
     build:
@@ -78,7 +81,7 @@ targets:
         NSAccessibilityUsageDescription: "Yapper reads AI responses from the focused window so it can speak them aloud."
         NSAppleEventsUsageDescription: "Yapper inspects the focused window to find the latest AI response."
         NSMicrophoneUsageDescription: "Yapper listens while you hold your talk key so it can type what you say. Speech is transcribed on this Mac and never uploaded."
-        NSHumanReadableCopyright: "Copyright © 2026 KeepCo. All rights reserved."
+        NSHumanReadableCopyright: "Copyright © 2026 Chefy3x. MIT License."
         # Sparkle auto-updates: feed lives in the repo so the URL never moves.
         SUFeedURL: https://raw.githubusercontent.com/Chefy3x/Yapper/main/site/appcast.xml
         SUPublicEDKey: Jj6vPCQLIQ/YNSDVq7T2bu/mgpfyWoy57hcpTbKFz5g=
