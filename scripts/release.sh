@@ -12,6 +12,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+source scripts/release-lib.sh
 
 VERSION="${1:-}"
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -27,6 +28,8 @@ APP="$OUT/export/Yapper.app"
 DMG="$OUT/Yapper.dmg"
 
 # --- Preflight ---------------------------------------------------------------
+require_release_branch || exit 1
+require_new_version "$VERSION" || exit 1
 for tool in xcodegen gh xcrun create-dmg; do
     command -v "$tool" >/dev/null || { echo "error: $tool not found" >&2; exit 1; }
 done
@@ -127,32 +130,7 @@ ED_SIG=$(sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p' <<< "$SIGN_OUT")
 ED_LEN=$(sed -n 's/.*length="\([^"]*\)".*/\1/p' <<< "$SIGN_OUT")
 [[ -n "$ED_SIG" && -n "$ED_LEN" ]] || { echo "error: could not parse sign_update output: $SIGN_OUT" >&2; exit 1; }
 
-APPCAST_VERSION="$VERSION" APPCAST_BUILD="$BUILD" APPCAST_MIN_OS="$MIN_OS" \
-APPCAST_SIG="$ED_SIG" APPCAST_LEN="$ED_LEN" APPCAST_REPO="$REPO" \
-APPCAST_DATE="$(LC_ALL=en_US.UTF-8 date +"%a, %d %b %Y %H:%M:%S %z")" \
-python3 - <<'PY'
-import os, pathlib
-e = os.environ
-item = f"""
-        <item>
-            <title>Version {e['APPCAST_VERSION']}</title>
-            <link>https://github.com/{e['APPCAST_REPO']}/releases/tag/v{e['APPCAST_VERSION']}</link>
-            <pubDate>{e['APPCAST_DATE']}</pubDate>
-            <sparkle:version>{e['APPCAST_BUILD']}</sparkle:version>
-            <sparkle:shortVersionString>{e['APPCAST_VERSION']}</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>{e['APPCAST_MIN_OS']}</sparkle:minimumSystemVersion>
-            <enclosure
-                url="https://github.com/{e['APPCAST_REPO']}/releases/download/v{e['APPCAST_VERSION']}/Yapper.dmg"
-                type="application/octet-stream"
-                sparkle:edSignature="{e['APPCAST_SIG']}"
-                length="{e['APPCAST_LEN']}"/>
-        </item>"""
-p = pathlib.Path("site/appcast.xml")
-xml = p.read_text()
-marker = "<language>en</language>"
-assert marker in xml, "appcast is missing its <language> marker line"
-p.write_text(xml.replace(marker, marker + item, 1))
-PY
+add_appcast_entry "$VERSION" "$BUILD" "$MIN_OS" "$ED_SIG" "$ED_LEN" "$REPO"
 echo "==> Appcast entry added to site/appcast.xml"
 
 # --- Publish -----------------------------------------------------------------
@@ -161,15 +139,16 @@ echo "Ready to publish Yapper $VERSION:"
 if [[ "$NOTARIZE" == 1 ]]; then echo "  - $DMG (notarized + stapled)"; else echo "  - $DMG (signed, NOT notarized)"; fi
 echo "  - version bump in project.yml, new entry in site/appcast.xml"
 echo
+# One command, so the order (download first, announcement last) can't be got wrong by hand.
+FINISH="bash -c 'source scripts/release-lib.sh && publish_release $VERSION $DMG'"
 read -r -p "Commit, push, and create the GitHub release now? [y/N] " reply
 if [[ "$reply" =~ ^[Yy]$ ]]; then
-    git add project.yml site/appcast.xml site/index.html
-    git commit -m "Release v$VERSION"
-    git push origin main
-    gh release create "v$VERSION" "$DMG" --title "Yapper $VERSION" --generate-notes
-    echo "==> Published. Updates go live as soon as the appcast is on main (done)."
+    if ! publish_release "$VERSION" "$DMG"; then
+        echo "Fix that, then finish with:" >&2
+        echo "  $FINISH" >&2
+        exit 1
+    fi
 else
     echo "Not published. When ready, run:"
-    echo "  git add project.yml site/appcast.xml site/index.html && git commit -m 'Release v$VERSION' && git push"
-    echo "  gh release create v$VERSION $DMG --title 'Yapper $VERSION' --generate-notes"
+    echo "  $FINISH"
 fi
