@@ -87,6 +87,8 @@ struct MouthRig: Sendable {
     let wrapK: Float
     let upperLift: Float
     let ovalDrop: Float
+    let arch: Float
+    let mound: Float
     let nodes: [Node]
     let boneCount: Int
     let jawBone = 1
@@ -100,6 +102,8 @@ struct MouthRig: Sendable {
         wrapK = asset.rig.wrap
         upperLift = asset.rig.upperLift
         ovalDrop = asset.rig.ovalDrop
+        arch = asset.rig.arch
+        mound = asset.rig.mound
         boneCount = asset.bones.count
         tune = asset.rig.tune
         let follows = Dictionary(asset.rig.nodes.map { ($0.name, $0.follow) }, uniquingKeysWith: { a, _ in a })
@@ -171,6 +175,15 @@ struct MouthRig: Sendable {
                 off.z -= (n.outer ? 0 : 0.02) * f
                 off.y += (n.outer ? 0.03 : 0.06) * f
                 if !n.outer { sz *= 1 - 0.25 * f; sy *= 1 - 0.3 * f }
+            }
+            // opening: the upper lip arches under its two peaks and the lower lip keeps a rise in its middle
+            if n.top {
+                let d = (abs(s - 0.5) - 0.16) / 0.10
+                off.z += kEdge * arch * exp(-d * d) * Self.smooth(0.05, 0.7, J) * (1 - q.close)
+            }
+            if n.bot {
+                let d = (s - 0.5) / 0.09
+                off.z += kEdge * mound * exp(-d * d) * Self.smooth(0.05, 0.6, J) * (1 - q.close)
             }
             off += slide * n.follow / 0.72
             // an O, as a real mouth makes it: the lip edge settles onto a round hole and the outer edge
