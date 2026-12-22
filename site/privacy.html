@@ -130,7 +130,7 @@ footer{margin-top:96px;border-top:1px solid var(--line);padding:28px 0 40px}
   <h1>Privacy policy &amp; credits.</h1>
   <p class="lead">Yapper has no accounts, no servers of its own and no analytics. What you say and
   what it reads stay on your Mac, except the text you choose to send to a voice provider.</p>
-  <p class="dated">Last updated October 20, 2026</p>
+  <p class="dated">Last updated December 21, 2026</p>
 
   <h2>What Yapper collects</h2>
   <p>Nothing. Yapper doesn't collect, store or sell any personal data, and it sends no telemetry,
@@ -139,12 +139,19 @@ footer{margin-top:96px;border-top:1px solid var(--line);padding:28px 0 40px}
   <h2>What stays on your Mac</h2>
   <ul>
     <li><b>Your voice.</b> Voice In turns speech into text on your Mac. The Loud Mouth animation
-    also listens on your Mac to shape its mouth. Microphone audio is never uploaded or saved.</li>
-    <li><b>What was read and dictated.</b> Spoken replies stay in a local history that's deleted on
-    your schedule, from one hour to seven days. Yapper keeps only your most recent dictation, so you
-    can correct it.</li>
+    also listens on your Mac to shape its mouth. Microphone audio is never uploaded.</li>
+    <li><b>Your dictations and recordings.</b> Yapper keeps what you dictate, with its recording, so
+    you can find it, play it back or transcribe it again. By default both are deleted after a week. In
+    Settings → Dictations you can keep the text for a day, a week, a month, forever or not at all, turn
+    recordings off, or clear everything. Recordings are never kept there longer than a week.</li>
+    <li><b>Your latest dictation.</b> Whatever you choose above, the text and recording of your most
+    recent dictation stay on your Mac until the next one replaces them, so you can correct it or
+    transcribe it again.</li>
+    <li><b>What was read aloud.</b> Spoken replies and their audio stay in a local history that's
+    deleted on your schedule, from one hour to seven days. The default is one day.</li>
     <li><b>What Yapper learns.</b> Your vocabulary and the corrections you make to dictated words are
-    saved locally so it spells them right next time. To spell names correctly, it may read words from
+    saved locally so it spells them right next time. So that it can ignore other people talking nearby,
+    it also saves a numerical summary of how your voice sounds, never the audio itself. To spell names correctly, it may read words from
     the window you're dictating into. Those are used once, then discarded.</li>
     <li><b>Your API keys.</b> They're stored in the macOS Keychain and sent only to the provider they
     belong to.</li>
@@ -152,11 +159,12 @@ footer{margin-top:96px;border-top:1px solid var(--line);padding:28px 0 40px}
 
   <h2>What leaves your Mac</h2>
   <ul>
-    <li><b>Text for a voice provider, if you pick one.</b> With ElevenLabs or OpenAI, the text being
-    read aloud goes straight from your Mac to that provider, on your own API key. It's handled under
+    <li><b>Text for a voice provider, if you pick one.</b> With ElevenLabs, the text being
+    read aloud goes straight from your Mac to ElevenLabs, on your own API key. It's handled under
     their privacy policy:
-    <a class="inline" href="https://elevenlabs.io/privacy-policy">ElevenLabs</a>,
-    <a class="inline" href="https://openai.com/policies/privacy-policy/">OpenAI</a>.
+    <a class="inline" href="https://elevenlabs.io/privacy-policy">ElevenLabs</a>.
+    Version 0.3.0 and earlier also offer OpenAI voices, which work the same way under
+    <a class="inline" href="https://openai.com/policies/privacy-policy/">OpenAI's policy</a>.
     With the Mac's built-in voice, nothing leaves.</li>
     <li><b>One-time model downloads.</b> Speech and formatting models are downloaded from Hugging Face
     the first time you use them. After that they run offline.</li>
@@ -225,7 +233,7 @@ footer{margin-top:96px;border-top:1px solid var(--line);padding:28px 0 40px}
   <div class="foot-inner">
     <span class="mono">YAPPER · C-90 · LINER NOTES</span>
     <span>© 2026 Yapper · made for macOS · this page contains no cloud</span>
-    <span class="foot-links"><a href="./">Home</a><a href="https://github.com/Chefy3x/Yapper">GitHub</a><a href="https://github.com/Chefy3x/Yapper/releases">Release notes</a></span>
+    <span class="foot-links"><a href="./">Home</a><a href="https://github.com/Chefy3x/Yapper">GitHub</a></span>
   </div>
 </footer>
 </div>
