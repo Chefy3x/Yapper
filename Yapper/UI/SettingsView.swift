@@ -2027,6 +2027,8 @@ private struct AboutPanel: View {
 
             VStack(spacing: 4) {
                 Text("Free and open source. Speech is transcribed on this Mac.")
+                Text("Parakeet speech models by NVIDIA, CC BY 4.0.")
+                    .settingsFont(size: 10.5)
                 Text("Mouth shapes learned from LibriTTS (Zen et al.), CC BY 4.0.")
                     .settingsFont(size: 10.5)
             }
@@ -2034,6 +2036,13 @@ private struct AboutPanel: View {
             .foregroundStyle(Brand.muted)
             .multilineTextAlignment(.center)
             .padding(.top, 4)
+
+            // Yapper's MIT license, then the license of every part it ships (Resources/Credits.txt).
+            Button("Licenses & Credits") {
+                if let credits = Bundle.main.url(forResource: "Credits", withExtension: "txt") {
+                    NSWorkspace.shared.open(credits)
+                }
+            }
             .padding(.bottom, 34)
         }
         .frame(maxWidth: .infinity)

@@ -62,6 +62,10 @@ it fails, no update has been announced, and the script prints the one command
 that picks up where it stopped. Running apps pick an update up on their next
 scheduled check, or immediately via Settings → About → *Check for Updates…*.
 
+After exporting, it runs `scripts/check-credits.sh`, which stops the release if the app is missing
+the license text of any package it was built from. When a dependency is added or updated, add its
+text to `Yapper/Resources/Credits.txt` and its row to `THIRD_PARTY_NOTICES.md`.
+
 `scripts/test-release.sh` checks that order and the branch rule in a temp folder,
 with stand-ins for GitHub. It publishes nothing.
 

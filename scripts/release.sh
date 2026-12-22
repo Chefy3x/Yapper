@@ -94,6 +94,11 @@ echo "==> Exporting with Developer ID signing"
 xcodebuild -exportArchive -archivePath "$OUT/Yapper.xcarchive" \
     -exportOptionsPlist "$OUT/ExportOptions.plist" -exportPath "$OUT/export" -quiet
 
+# The licenses of everything Yapper ships must travel with it.
+BUILD_DIR=$(xcodebuild -project Yapper.xcodeproj -scheme Yapper -configuration Release \
+    -showBuildSettings 2>/dev/null | sed -n 's/^ *BUILD_DIR = //p' | head -1)
+scripts/check-credits.sh "$APP" "${BUILD_DIR%/Build/*}/SourcePackages"
+
 # --- Notarize the app, then the DMG ------------------------------------------
 notarize() { # <file>
     local result
