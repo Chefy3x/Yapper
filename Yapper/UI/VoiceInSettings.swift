@@ -545,7 +545,7 @@ struct DictationsPanel: View {
                         .tint(skin.controlTint)
                         .disabled(settings.dictationRetention == .never)
                 }
-                if !store.entries.isEmpty {
+                if !store.entries.isEmpty || store.hasBackup {
                     RowDivider()
                     HStack(spacing: 12) {
                         RowLabel("Clear dictations", subtitle: "Deletes every dictation and recording now.")

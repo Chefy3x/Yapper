@@ -65,17 +65,21 @@ struct VoicePrintStore: Sendable {
     }
 
     func load(model: String) -> VoicePrint {
-        guard let data = try? Data(contentsOf: url),
-              let print = try? JSONDecoder().decode(VoicePrint.self, from: data),
-              print.model == model else { return VoicePrint(model: model) }
+        var file = SavedFile<VoicePrint>(url: url)
+        guard let print = file.load(), print.model == model else { return VoicePrint(model: model) }
         return print
     }
 
     func save(_ print: VoicePrint) {
-        do {
-            try JSONEncoder().encode(print).write(to: url, options: .atomic)
-        } catch {
-            Log.voice.error("Couldn't keep the voice print: \(error.localizedDescription, privacy: .public)")
-        }
+        var file = SavedFile<VoicePrint>(url: url)
+        _ = file.load()   // a damaged print is set aside, never written over
+        file.save(print)
+    }
+
+    /// Sets a damaged print aside and says so. Asked at launch, before anything loads the print.
+    func checkForDamage() -> FileDamage? {
+        var file = SavedFile<VoicePrint>(url: url)
+        _ = file.load()
+        return file.damage
     }
 }

@@ -1838,7 +1838,7 @@ private struct HistoryPanel: View {
                     RowLabel("Clear history", subtitle: "Delete everything Yapper has read aloud.")
                     Spacer(minLength: 16)
                     Button("Clear…", role: .destructive) { confirmingClear = true }
-                        .disabled(state.history.entries.isEmpty)
+                        .disabled(state.history.entries.isEmpty && !state.history.hasBackup)
                         .confirmationDialog("Clear all history?", isPresented: $confirmingClear) {
                             Button("Clear history", role: .destructive) { state.history.clearAll() }
                             Button("Cancel", role: .cancel) { }

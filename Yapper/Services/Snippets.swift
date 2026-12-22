@@ -16,14 +16,13 @@ struct Snippet: Identifiable, Codable, Equatable, Sendable {
 final class SnippetStore: ObservableObject {
     @Published private(set) var snippets: [Snippet] = []
 
-    private let url: URL
+    private var file: SavedFile<[Snippet]>
+    /// Set when the file on disk couldn't be read.
+    var damage: FileDamage? { file.damage }
 
     init(url: URL? = nil) {
-        self.url = url ?? DictationHistoryStore.defaultDirectory().appendingPathComponent("snippets.json")
-        if let data = try? Data(contentsOf: self.url),
-           let decoded = try? JSONDecoder().decode([Snippet].self, from: data) {
-            snippets = decoded
-        }
+        file = SavedFile(url: url ?? DictationHistoryStore.defaultDirectory().appendingPathComponent("snippets.json"))
+        snippets = file.load() ?? []
     }
 
     enum EditError: LocalizedError, Equatable {
@@ -84,9 +83,7 @@ final class SnippetStore: ObservableObject {
         return t
     }
 
-    private func save() {
-        if let data = try? JSONEncoder().encode(snippets) { try? data.write(to: url, options: .atomic) }
-    }
+    private func save() { file.save(snippets) }
 }
 
 /// Pure text rules for snippets, apart from the store so tests can drive them directly.

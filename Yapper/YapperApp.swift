@@ -45,6 +45,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = UpdaterService.shared
         explainRetiredVoice()
         LeftoverDebugText.deleteAtLaunch()
+        explainDamagedFiles()
+    }
+
+    /// Someone's dictionary, snippets or history couldn't be read: say what happened to it.
+    @MainActor private func explainDamagedFiles() {
+        guard let notice = AppState.shared.damagedFiles else { return }
+        RunLoop.main.perform {   // see explainRetiredVoice
+            MainActor.assumeIsolated {
+                let alert = NSAlert()
+                alert.messageText = notice.title
+                alert.informativeText = notice.message
+                alert.addButton(withTitle: "OK")
+                if !notice.backups.isEmpty { alert.addButton(withTitle: "Show in Finder") }
+                NSApp.activate(ignoringOtherApps: true)
+                if alert.runModal() == .alertSecondButtonReturn {
+                    NSWorkspace.shared.activateFileViewerSelecting(notice.backups)
+                }
+            }
+        }
     }
 
     /// Once, for someone whose OpenAI voice was replaced: what changed, why, and where to change it.

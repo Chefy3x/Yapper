@@ -48,7 +48,12 @@ struct HistoryEntry: Identifiable, Codable, Hashable {
 final class HistoryStore: ObservableObject {
     @Published private(set) var entries: [HistoryEntry] = []
 
-    private let fileURL: URL
+    /// A damaged original is being kept, for as long as `prune` allows.
+    @Published private(set) var hasBackup = false
+
+    private var file: SavedFile<[HistoryEntry]>
+    /// Set when the file on disk couldn't be read.
+    var damage: FileDamage? { file.damage }
     private let audioDir: URL
 
     /// `storageDir` overrides where history.json lives — tests use a temp dir so they never
@@ -63,8 +68,9 @@ final class HistoryStore: ObservableObject {
             dir = support.appendingPathComponent("Yapper", isDirectory: true)
         }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        self.fileURL = dir.appendingPathComponent("history.json")
-        load()
+        file = SavedFile(url: dir.appendingPathComponent("history.json"), encoder: Self.encoder, decoder: Self.decoder)
+        entries = (file.load() ?? []).sorted { $0.createdAt > $1.createdAt }
+        hasBackup = !file.backups.isEmpty
     }
 
     // MARK: - Recording
@@ -97,6 +103,9 @@ final class HistoryStore: ObservableObject {
         for entry in entries { deleteAudio(for: entry) }
         entries.removeAll()
         save()
+        file.deleteBackups()
+        hasBackup = false
+        sweepOrphans(cutoff: .distantFuture)   // audio only a damaged list knew about goes too
     }
 
     /// Drop entries older than the retention window (deleting their audio), then sweep orphaned
@@ -107,6 +116,8 @@ final class HistoryStore: ObservableObject {
         for entry in expired { deleteAudio(for: entry) }
         entries.removeAll { $0.createdAt < cutoff }
         save()
+        file.deleteBackups(olderThan: cutoff, dateKey: "createdAt")
+        hasBackup = !file.backups.isEmpty
         sweepOrphans(cutoff: cutoff)
     }
 
@@ -131,20 +142,7 @@ final class HistoryStore: ObservableObject {
         try? FileManager.default.removeItem(at: audioDir.appendingPathComponent(name))
     }
 
-    private func load() {
-        guard let data = try? Data(contentsOf: fileURL),
-              let decoded = try? Self.decoder.decode([HistoryEntry].self, from: data) else {
-            entries = []
-            return
-        }
-        entries = decoded.sorted { $0.createdAt > $1.createdAt }
-    }
-
-    private func save() {
-        if let data = try? Self.encoder.encode(entries) {
-            try? data.write(to: fileURL, options: .atomic)
-        }
-    }
+    private func save() { file.save(entries) }
 
     private func sweepOrphans(cutoff: Date) {
         let fm = FileManager.default

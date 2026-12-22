@@ -802,6 +802,18 @@ struct CassettePlayerHost: View {
             onMagnify: onMagnify,
             onResizeEnd: onResizeEnd
         )
+        .overlay(alignment: .top) {
+            if let problem = streamer.state.problem {
+                Text(problem)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.black.opacity(0.82)))
+                    .padding(.top, 34).padding(.horizontal, 24)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .topLeading) {
             // Queue badge only — STOP on the transport is the close control.
             if coordinator.queueCount > 0 {

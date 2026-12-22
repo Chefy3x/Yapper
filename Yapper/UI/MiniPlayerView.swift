@@ -27,6 +27,7 @@ struct MiniPlayerView: View {
 
     private var isPlaying: Bool { streamer.state == .playing }
     private var isBuffering: Bool { streamer.state == .bufferingFirstAudio }
+    private var problem: String? { streamer.state.problem }
 
     private static let accent = Color(red: 105/255, green: 144/255, blue: 191/255)   // KeepCo blue
 
@@ -107,12 +108,15 @@ struct MiniPlayerView: View {
             }
             .background(WindowDragHandle())   // header doubles as the drag area
 
-            Text(reading.preview)
-                .font(.callout)
+            // Why it stopped takes the text's place: it has to be seen without opening anything.
+            Text(problem ?? reading.preview)
+                .font(problem == nil ? .callout : .caption.weight(.semibold))
+                .foregroundStyle(problem == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.orange))
                 .lineLimit(1)
+                .minimumScaleFactor(problem == nil ? 1 : 0.7)
                 .truncationMode(.tail)
                 .background(WindowDragHandle())   // preview row also drags
-                .help("Drag to move")
+                .help(problem ?? "Drag to move")
 
             HStack(spacing: 10) {
                 Button(action: onPlayPause) {

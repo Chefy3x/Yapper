@@ -60,6 +60,7 @@ final class AppState: ObservableObject {
     /// Every dictation, for Settings → Dictations. Not the read-aloud `history`.
     let dictations = DictationHistoryStore()
     let snippets = SnippetStore()
+    private let voicePrintDamage = VoicePrintStore().checkForDamage()
     private lazy var sounds = DictationSounds()
     private(set) var recordingHUD: RecordingHUDController?
     /// The Loud Mouth's live read of the mic, fed by `mic` while the pill shows the mouth.
@@ -123,6 +124,18 @@ final class AppState: ObservableObject {
         }
         wireConversationMode()
         wireVoiceInput()
+    }
+
+    /// What to tell the user about saved files that couldn't be read this launch.
+    var damagedFiles: DamagedFileNotice? {
+        let found: [(name: String, damage: FileDamage?, isHistory: Bool)] = [
+            ("dictionary", vocabulary.damage, false), ("snippets", snippets.damage, false),
+            ("dictation history", dictations.damage, true), ("read-aloud history", history.damage, true),
+            ("voice print", voicePrintDamage, false),
+        ]
+        return DamagedFileNotice(found.compactMap { file in
+            file.damage.map { .init(name: file.name, damage: $0, isHistory: file.isHistory) }
+        })
     }
 
     // MARK: - Media pause
@@ -411,6 +424,10 @@ final class AppState: ObservableObject {
     /// conversation queue, replay, or preview. Deriving it from the coordinator means it can
     /// never stick on after a read finishes.
     private func wireReadingIndicator() {
+        tts.onNotice = { [weak self] message in
+            self?.lastEvent = message
+            self?.toast.notice(message)
+        }
         readingIndicatorCancellable = tts.$active
             .map { $0 != nil }
             .removeDuplicates()

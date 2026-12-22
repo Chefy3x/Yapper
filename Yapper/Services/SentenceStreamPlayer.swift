@@ -22,7 +22,11 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
         case playing
         case paused
         case finished
+        /// Stopped at `currentTime`, with the reason in words for the user. Nothing after this
+        /// point has been skipped; `resume()` carries on from here.
         case failed(String)
+
+        var problem: String? { if case .failed(let why) = self { why } else { nil } }
     }
 
     @Published private(set) var state: State = .idle
@@ -49,8 +53,6 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
         /// This line's audio exists — clicking it plays instantly. Otherwise the deck parks there
         /// and the pipeline synthesizes it next.
         let isLoaded: Bool
-        /// Its segment failed to synthesize; it will never be spoken.
-        let isFailed: Bool
 
         func contains(_ t: TimeInterval) -> Bool { t >= start && t < end }
     }
@@ -60,8 +62,10 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
     let cacheURL: URL
     var onFinish: (() -> Void)?
     /// Called when no audio could be produced at all (e.g. the first segment failed to synthesize),
-    /// so the coordinator can fall back to the native voice.
-    var onFailure: (() -> Void)?
+    /// so the coordinator can fall back to the native voice. Carries the reason.
+    var onFailure: ((String) -> Void)?
+    /// Called when a reading that had started can't go on, with what to tell the user.
+    var onStopped: ((String) -> Void)?
 
     // MARK: - Segments
 
@@ -69,7 +73,6 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
         let text: String
         var data: Data?
         var duration: TimeInterval?
-        var failed = false
         /// The API's `request-id` for this segment's audio — lets a later segment stitch to it
         /// even when synthesis ran out of order after a scrub jump.
         var requestID: String? = nil
@@ -94,6 +97,14 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
     /// half-written or out-of-order clip.
     private var partURL: URL?
     private var synthTask: Task<Void, Never>?
+    /// Why the pipeline gave up with parts still missing. It asks for nothing more (requests cost
+    /// money) until playback reaches the gap or the user presses play.
+    private var halted: SpeechFailure?
+    /// Waits between tries when the trouble looks brief.
+    private let retryDelays: [TimeInterval]
+    /// Before any audio, someone is sitting in silence: give up sooner and let the Mac voice read.
+    private static let firstAudioRetries = 2
+    private static let firstAudioPatience: TimeInterval = 10
 
     /// Rough chars→seconds factor for estimating total duration before real durations are known.
     private static let secondsPerChar: TimeInterval = 0.060
@@ -101,9 +112,11 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
     // MARK: - Init
 
     /// Live synthesis init.
-    init(sentences: [String], synthesizer: SpeechSynthesizing, cacheURL: URL) {
+    init(sentences: [String], synthesizer: SpeechSynthesizing, cacheURL: URL,
+         retryDelays: [TimeInterval] = [1, 2, 5, 10]) {
         self.segments = sentences.map { Segment(text: $0) }
         self.synthesizer = synthesizer
+        self.retryDelays = retryDelays
         self.cacheURL = cacheURL
         self.isReplay = false
         super.init()
@@ -121,6 +134,7 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
         let data = try? Data(contentsOf: existingFile)
         self.segments = [Segment(text: text, data: data)]
         self.synthesizer = nil
+        self.retryDelays = []
         self.cacheURL = existingFile
         self.isReplay = true
         super.init()
@@ -128,8 +142,8 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
     }
 
     private func configureDelegate() {
-        delegateProxy.onFinish = { [weak self] finished in
-            Task { @MainActor in self?.handleSegmentFinished(finished) }
+        delegateProxy.onFinish = { [weak self] finished, wholly in
+            Task { @MainActor in self?.handleSegmentFinished(finished, wholly: wholly) }
         }
     }
 
@@ -151,7 +165,12 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
     func resume() {
         guard currentIndex < segments.count else { return }
         if players[currentIndex] == nil { makePlayer(for: currentIndex) }
-        guard let p = players[currentIndex] else { state = .bufferingFirstAudio; return }
+        guard let p = players[currentIndex] else {
+            guard !isReplay else { return }
+            state = .bufferingFirstAudio
+            if halted != nil { launchSynthPipeline() }   // asks only for the parts still missing
+            return
+        }
         // A forward scrub may have parked us mid-segment before its audio existed — start there.
         if let off = pendingSeekOffset {
             p.currentTime = min(max(0, off), p.duration)
@@ -205,15 +224,13 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
         let perChar = measuredSecondsPerChar
         var acc: TimeInterval = 0
         for i in 0..<segments.count {
-            // Failed segments are zero-length: recomputeTotalDuration excludes them from the
-            // scrubber's scale, and landing on one would park forever (no audio is coming).
-            let d = segments[i].failed ? 0
-                : segments[i].duration ?? Double(segments[i].text.count) * perChar
+            let d = segments[i].duration ?? Double(segments[i].text.count) * perChar
             let isLast = (i == segments.count - 1)
             if target < acc + d || isLast {
                 // Whether audio was being produced before the scrub — decides if playback should
-                // resume automatically once the target segment lands.
-                let wasActive = (state == .playing || state == .bufferingFirstAudio)
+                // resume automatically once the target segment lands. A reading that stopped on
+                // a problem counts: picking another spot asks for it to be read.
+                let wasActive = state == .playing || state == .bufferingFirstAudio || state.problem != nil
                 if currentIndex != i { players[currentIndex]?.stop() }
                 currentIndex = i
                 baseTime = acc
@@ -230,7 +247,7 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
                     currentTime = target
                     pendingSeekOffset = offset
                     stopTick()
-                    state = wasActive ? .bufferingFirstAudio : .paused
+                    if wasActive { waitForAudio() } else { state = .paused }
                     return
                 }
                 pendingSeekOffset = nil
@@ -260,7 +277,7 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
     /// Before scrubs could jump the playhead, this was a plain 0..<count walk; sequential order
     /// made forward scrubs wait for every intervening segment on the slow models.
     private func nextSynthIndex() -> Int? {
-        let needs: (Segment) -> Bool = { $0.data == nil && !$0.failed }
+        let needs: (Segment) -> Bool = { $0.data == nil }
         let head = min(currentIndex, segments.count)
         if let ahead = (head..<segments.count).first(where: { needs(segments[$0]) }) { return ahead }
         return (0..<head).first(where: { needs(segments[$0]) })
@@ -281,8 +298,11 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
     }
 
     private func launchSynthPipeline() {
+        halted = nil
         synthTask = Task { [weak self] in
             guard let self else { return }
+            let launched = Date()
+            var failures = 0   // in a row
             // `self` is held strongly from here on purpose: the pipeline keeps filling gaps (and
             // finally publishes the cache) even after playback finished and the UI let go.
             while !Task.isCancelled {
@@ -299,9 +319,15 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
                         previousRequestIDs: self.stitchIDs(before: i)
                     )
                     if Task.isCancelled { return }
-                    self.segments[i].requestID = result.requestID
                     self.segments[i].data = result.data
                     self.makePlayer(for: i)
+                    guard self.players[i] != nil else {
+                        self.segments[i].data = nil
+                        // Not asked for again by itself: it may have been paid for.
+                        throw SpeechFailure(reason: "The voice service sent audio that won't play.", isBrief: false)
+                    }
+                    self.segments[i].requestID = result.requestID
+                    failures = 0
                     // If playback is waiting on this segment (first audio, or a parked scrub),
                     // kick it off.
                     if i == self.currentIndex,
@@ -312,22 +338,53 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
                     // A stop() cancels the in-flight request; that's teardown, not a synth failure.
                     if Task.isCancelled { return }
                     Log.tts.error("Segment \(i) synth failed: \(error.localizedDescription, privacy: .public)")
-                    self.segments[i].failed = true
-                    self.recomputeTotalDuration()   // drops the failed estimate from the scrubber scale
-                    // Nothing has played yet and the segment we're waiting on failed → give up to native.
-                    if i == self.currentIndex, self.players.isEmpty {
-                        self.state = .failed(error.localizedDescription)
-                        self.stopTick()
-                        self.discardPartFile()
-                        self.onFailure?()
-                        return
+                    let failure = SpeechFailure(error)
+                    let tries = self.players.isEmpty ? min(Self.firstAudioRetries, self.retryDelays.count)
+                                                     : self.retryDelays.count
+                    let patient = !self.players.isEmpty || Date().timeIntervalSince(launched) < Self.firstAudioPatience
+                    if failure.isBrief, failures < tries, patient {
+                        let delay = self.retryDelays[failures]
+                        failures += 1
+                        try? await Task.sleep(for: .seconds(delay))
+                        if Task.isCancelled { return }
+                        continue
                     }
-                    // Mid-stream failure: if we're stalled waiting on it, advance past it.
-                    if i == self.currentIndex { self.advance() }
+                    self.halt(failure)
+                    return
                 }
             }
             self.publishCacheIfComplete()
         }
+    }
+
+    /// The pipeline gives up. Audio already here keeps playing; the reading stops only once it
+    /// reaches the gap, and never jumps over it.
+    private func halt(_ failure: SpeechFailure) {
+        halted = failure
+        if players.isEmpty {
+            // Nothing has been heard: hand the whole text to the native voice.
+            state = .failed(failure.reason)
+            stopTick()
+            discardPartFile()
+            onFailure?(failure.reason)
+        } else if state == .bufferingFirstAudio, segments[currentIndex].data == nil {
+            stopReading(failure.reason)
+        }
+    }
+
+    /// The playhead is on a part with no audio yet. If the pipeline gave up over something that
+    /// passes, the gap is worth another go now: minutes may have gone by while the rest played.
+    private func waitForAudio() {
+        state = .bufferingFirstAudio
+        guard let halted else { return }
+        if halted.isBrief { launchSynthPipeline() } else { stopReading(halted.reason) }
+    }
+
+    private func stopReading(_ reason: String) {
+        stopTick()
+        let message = isReplay ? reason : reason + " Press play to try again."
+        state = .failed(message)
+        onStopped?(message)
     }
 
     // MARK: - Playback helpers
@@ -344,18 +401,17 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
             segments[i].duration = p.duration
             recomputeTotalDuration()
         } catch {
-            segments[i].failed = true
-            recomputeTotalDuration()
+            Log.tts.error("Segment \(i) audio won't play: \(error.localizedDescription, privacy: .public)")
         }
     }
 
     private func playCurrent() {
         guard currentIndex < segments.count else { finishAll(); return }
-        if segments[currentIndex].failed { advance(); return }
         if players[currentIndex] == nil { makePlayer(for: currentIndex) }
         guard let p = players[currentIndex] else {
+            if isReplay { stopReading("The saved audio for this one won't play."); return }
             // Data not ready yet — stay buffering; the pipeline will call us back.
-            if state != .paused { state = .bufferingFirstAudio }
+            if state != .paused { waitForAudio() }
             return
         }
         // Normally enter a segment from its top: a player stopped mid-segment by a seek-away
@@ -371,19 +427,21 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
             state = .playing
             startTick()
         } else {
-            state = .failed("AVAudioPlayer.play() returned false")
+            stopReading("Your Mac couldn't play the sound.")
         }
     }
 
-    private func handleSegmentFinished(_ finished: AVAudioPlayer) {
+    private func handleSegmentFinished(_ finished: AVAudioPlayer, wholly: Bool) {
         // Only react to the segment that's actually current finishing naturally.
         guard players[currentIndex] === finished else { return }
+        guard wholly else { stopReading("This part won't play to the end."); return }
         advance()
     }
 
     private func advance() {
         baseTime += segments[currentIndex].duration ?? 0
         currentIndex += 1
+        currentTime = baseTime   // exactly here if the next part is missing
         if currentIndex >= segments.count {
             finishAll()
             return
@@ -419,7 +477,7 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
         var sum: TimeInterval = 0
         for seg in segments {
             if let d = seg.duration { sum += d }
-            else if !seg.failed { sum += Double(seg.text.count) * perChar }
+            else { sum += Double(seg.text.count) * perChar }
         }
         totalDuration = max(0.1, sum)
         recomputeBufferedRanges(perChar: perChar)
@@ -433,7 +491,7 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
         var lines: [TranscriptLine] = []
         var acc: TimeInterval = 0
         for seg in segments {
-            let span = seg.failed ? 0 : (seg.duration ?? Double(seg.text.count) * perChar)
+            let span = seg.duration ?? Double(seg.text.count) * perChar
             let sentences = Self.sentences(in: seg.text)
             let chars = max(1, sentences.reduce(0) { $0 + $1.count })
             var offset: TimeInterval = 0
@@ -444,8 +502,7 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
                 lines.append(TranscriptLine(id: lines.count, text: s,
                                             start: start,
                                             end: isLast ? acc + span : max(acc + offset, start),
-                                            isLoaded: seg.data != nil,
-                                            isFailed: seg.failed))
+                                            isLoaded: seg.data != nil))
             }
             acc += span
         }
@@ -453,14 +510,14 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
     }
 
     /// Merge the synthesized segments into contiguous timeline ranges, on the same walk
-    /// `seek(to:)` uses. Failed segments are zero-length there, so they can't split a run.
+    /// `seek(to:)` uses.
     private func recomputeBufferedRanges(perChar: TimeInterval) {
         var ranges: [ClosedRange<TimeInterval>] = []
         var acc: TimeInterval = 0
         var runStart: TimeInterval? = nil
         for seg in segments {
-            let d = seg.failed ? 0 : (seg.duration ?? Double(seg.text.count) * perChar)
-            let buffered = seg.data != nil || seg.failed
+            let d = seg.duration ?? Double(seg.text.count) * perChar
+            let buffered = seg.data != nil
             if buffered, runStart == nil { runStart = acc }
             if !buffered, let start = runStart {
                 if acc > start { ranges.append(start...acc) }
@@ -481,7 +538,7 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
     }
 
     /// Runs when the synth pipeline drains. Publishes the cache only if every segment's audio
-    /// made it in — a clip with silent holes (mid-stream synth failure) is worse than
+    /// made it in — a clip with silent holes is worse than
     /// re-synthesizing on replay. Written from the in-memory datas in segment order, so the
     /// file is correct even when scrub jumps made synthesis run out of order.
     private func publishCacheIfComplete() {
@@ -544,7 +601,10 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
         var buffer = ""
         for s in sentences.dropFirst() {
             let cap = result.count == 1 ? Self.secondBatchCap : Self.batchCap
-            if buffer.isEmpty {
+            if !s.contains(where: { $0.isLetter || $0.isNumber }) {
+                // Nothing to say ("🎉", "…"): never a request of its own, which a service may refuse.
+                if buffer.isEmpty { result[result.count - 1] += " " + s } else { buffer += " " + s }
+            } else if buffer.isEmpty {
                 buffer = s
             } else if buffer.count + s.count + 1 <= cap {
                 buffer += " " + s
@@ -575,9 +635,10 @@ final class SentenceStreamPlayer: NSObject, ObservableObject {
     // MARK: - Delegate proxy
 
     private final class SegPlayerDelegate: NSObject, AVAudioPlayerDelegate, @unchecked Sendable {
-        var onFinish: ((AVAudioPlayer) -> Void)?
+        /// `false` when the audio broke off partway.
+        var onFinish: ((AVAudioPlayer, Bool) -> Void)?
         func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-            onFinish?(player)
+            onFinish?(player, flag)
         }
     }
 }
