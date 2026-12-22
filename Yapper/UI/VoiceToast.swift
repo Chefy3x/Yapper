@@ -73,7 +73,7 @@ final class VoiceToastPresenter {
     }
 
     func notice(_ text: String) {
-        guard pending == nil else { return }   // a missed paste is still holding your words
+        guard model.kind != .missedPaste else { return }   // a missed paste is still holding your words
         show(.notice(text), for: 10)
     }
 
@@ -221,6 +221,7 @@ struct VoiceToastCapsule: View {
                 .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(isNotice ? 2 : 1)
                 .truncationMode(.middle)
+                .fixedSize(horizontal: !isNotice, vertical: true)
                 .frame(maxWidth: isNotice ? 380 : nil, alignment: .leading)
             buttons
         }

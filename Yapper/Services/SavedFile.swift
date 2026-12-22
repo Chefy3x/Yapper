@@ -27,7 +27,8 @@ struct SavedFile<Value: Codable> {
             let backup = setAside()
             damage = FileDamage(backup: backup)
             // Never the error itself: a decoding error can quote what's in the file.
-            Log.app.error("\(url.lastPathComponent, privacy: .public) couldn't be read; \(backup == nil ? "left alone, not saving" : "set aside", privacy: .public)")
+            let name = url.lastPathComponent
+            Log.app.error("\(name, privacy: .public) couldn't be read; \(backup == nil ? "left alone, not saving" : "set aside", privacy: .public)")
             return nil
         }
     }
