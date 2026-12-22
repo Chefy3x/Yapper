@@ -10,7 +10,7 @@ import simd
 /// arrays the header points at (offsets from the end of the header, 4-byte aligned).
 struct MouthAsset: Sendable {
     struct Material: Sendable {
-        enum Kind: String, Sendable { case flat, cel, holdout }
+        enum Kind: String, Sendable { case flat, cel, holdout, paint }
         struct Band: Sendable { var at: Float; var color: SIMD3<Float> }
         var name: String
         var kind: Kind
@@ -24,6 +24,24 @@ struct MouthAsset: Sendable {
         var strokes: [SIMD4<Float>] = []
         var strokeColor = SIMD3<Float>(0, 0, 0)
         var strokeWidth: Float = 0
+
+        /// Painted surfaces (`painted` in tools/mouth/detail.py): cel bands nudged by a hand-made map,
+        /// with ink and lights on top.
+        struct Map: Sendable {
+            var width: Int, height: Int
+            /// RGBA, 8 bits each. R: distance into an ink stroke (half is its edge). G: the same for
+            /// painted lights. B: shade, half is none.
+            var pixels: [UInt8]
+        }
+        var map: Map?
+        /// The brightness B's full range covers.
+        var shadeRange: Float = 0
+        var ink: SIMD3<Float>?
+        var light: SIMD3<Float>?
+        /// Light coming back up from below: shows only in the shadows, on faces turned towards it.
+        var bounce: (towards: SIMD3<Float>, cut: Float, color: SIMD3<Float>)?
+        /// The upper lip's shadow on what stands behind it: how far it falls, and its colour.
+        var lipShade: (depth: Float, color: SIMD3<Float>)?
     }
 
     enum Binding: Sendable, Equatable { case root, jaw, skinned }
@@ -67,6 +85,10 @@ struct MouthAsset: Sendable {
         var upperLift: Float
         /// The lower lip's centre drops this much further on big opens (a taller oval).
         var ovalDrop: Float
+        /// Opening arches the upper lip under its two peaks by this much…
+        var arch: Float
+        /// …and keeps this much of a rise in the lower lip's middle.
+        var mound: Float
         var nodes: [Node]
         /// Follow-through per bone: spring frequency (Hz) and damping ratio.
         var tune: [Int: SIMD2<Float>]
@@ -145,11 +167,12 @@ struct MouthAsset: Sendable {
         }
         self.rig = Rig(hinge: vec3(rig["hinge"]), jawMax: num(rig["jawMax"]), wrap: num(rig["wrap"]),
                        upperLift: rig["upperLift"] == nil ? 0.03 : num(rig["upperLift"]),
-                       ovalDrop: rig["ovalDrop"] == nil ? 0.10 : num(rig["ovalDrop"]), nodes: nodes, tune: tune)
+                       ovalDrop: rig["ovalDrop"] == nil ? 0.10 : num(rig["ovalDrop"]),
+                       arch: num(rig["arch"]), mound: num(rig["mound"]), nodes: nodes, tune: tune)
         self.view = View(rotationDegrees: vec3(view["rotationDeg"]), lightTowards: simd_normalize(vec3(view["lightTowards"])),
                          diffuse: num(view["diffuse"]), ambient: num(view["ambient"]))
 
-        materials = mats.map { m in
+        materials = try mats.map { m in
             var out = Material(name: m["name"] as? String ?? "", kind: Material.Kind(rawValue: m["kind"] as? String ?? "") ?? .flat)
             out.color = vec3(m["color"])
             out.bands = ((m["bands"] as? [[String: Any]]) ?? []).map { Material.Band(at: num($0["at"]), color: vec3($0["color"])) }
@@ -158,6 +181,16 @@ struct MouthAsset: Sendable {
             out.strokes = ((m["strokes"] as? [[Double]]) ?? []).map { SIMD4(Float($0[0]), Float($0[1]), Float($0[2]), Float($0[3])) }
             out.strokeColor = vec3(m["strokeColor"])
             out.strokeWidth = num(m["strokeWidth"])
+            if let map = m["map"] as? [String: Any] {
+                guard let off = map["offset"] as? Int, let n = map["count"] as? Int, let w = map["width"] as? Int,
+                      let h = map["height"] as? Int, n == w * h * 4, off >= 0, off + n <= blob.count else { throw LoadError.outOfRange }
+                out.map = Material.Map(width: w, height: h, pixels: [UInt8](blob[off..<off + n]))
+                out.shadeRange = num(m["shadeRange"])
+            }
+            if m["ink"] != nil { out.ink = vec3(m["ink"]) }
+            if m["light"] != nil { out.light = vec3(m["light"]) }
+            if let b = m["bounce"] as? [String: Any] { out.bounce = (vec3(b["towards"]), num(b["cut"]), vec3(b["color"])) }
+            if let l = m["lipShade"] as? [String: Any] { out.lipShade = (num(l["depth"]), vec3(l["color"])) }
             return out
         }
 

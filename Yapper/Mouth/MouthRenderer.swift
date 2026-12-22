@@ -26,9 +26,14 @@ final class MouthModel {
     private(set) var matrices: [simd_float4x4]
     /// The tongue rides the jaw, plus its own lift.
     private(set) var tongue = matrix_identity_float4x4
+    private let lip: MouthAsset.Mesh?
+    /// The upper lip's vertices along the mouth's edge (t = 0).
+    private let rimVertices: [Int]
 
     init(asset: MouthAsset, springs: Float = 0.5) {
         self.asset = asset
+        lip = asset.mesh(named: "UpperLip")
+        rimVertices = lip.map { m in m.uvs.indices.filter { m.uvs[$0].y == 0 } } ?? []
         rig = MouthRig(asset)
         followThrough = MouthFollowThrough(strength: springs)
         matrices = rig.matrices(rig.targets(MouthPose()))
@@ -46,6 +51,30 @@ final class MouthModel {
             matrices = rig.matrices(t)
         }
         tongue = rig.tongueMatrix(t, jaw: matrices[rig.jawBone])
+    }
+
+    static let rimCount = 256, rimSpan: Float = 2.6
+    /// The upper lip's bent edge as a height at each of `rimCount` steps across x: the shadow it throws
+    /// on the teeth follows it (`update_rim` in tools/mouth/build_mouth.py).
+    func rim() -> [Float] {
+        guard let mesh = lip, let w = mesh.weights, !rimVertices.isEmpty else { return [Float](repeating: 10, count: Self.rimCount) }
+        var edge = rimVertices.map { i -> SIMD2<Float> in
+            let p = SIMD4(mesh.positions[i], 1)
+            var sum = SIMD4<Float>.zero, total: Float = 0
+            for k in Int(w.start[i])..<Int(w.start[i + 1]) { sum += w.value[k] * (matrices[Int(w.bone[k])] * p); total += w.value[k] }
+            return SIMD2(sum.x, sum.z) / max(total, 1e-4)
+        }
+        edge.sort { $0.x < $1.x }
+        var out = [Float](repeating: 0, count: Self.rimCount), k = 0
+        for i in 0..<Self.rimCount {
+            let x = (Float(i) + 0.5) / Float(Self.rimCount) * Self.rimSpan - Self.rimSpan / 2
+            while k < edge.count - 1 && edge[k + 1].x < x { k += 1 }
+            if x <= edge[0].x { out[i] = edge[0].y } else if k == edge.count - 1 { out[i] = edge[k].y } else {
+                let a = edge[k], b = edge[k + 1]
+                out[i] = a.y + (b.y - a.y) * (x - a.x) / max(1e-6, b.x - a.x)
+            }
+        }
+        return out
     }
 }
 
@@ -70,6 +99,7 @@ final class MouthRenderer {
     private struct Draw {
         var model: simd_float4x4
         var viewProj: simd_float4x4
+        var bone: simd_float4x4
         var light: SIMD4<Float>
         var misc: SIMD4<Float>
     }
@@ -81,6 +111,10 @@ final class MouthRenderer {
         var strokes: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
         var strokeColor: SIMD4<Float>
         var color: SIMD4<Float>
+        var inkColor = SIMD4<Float>.zero, lightColor = SIMD4<Float>.zero
+        var bounce = SIMD4<Float>(0, 0, 0, 2), bounceColor = SIMD4<Float>.zero
+        var lipShade = SIMD4<Float>(0, 0, 0, -100)
+        var shade = SIMD4<Float>.zero
     }
 
     /// What the GPU needs to bend one skinned mesh.
@@ -103,6 +137,8 @@ final class MouthRenderer {
     }
     private var meshes: [GPUMesh] = []
     private var materials: [Material] = []
+    /// Each material's paint map (a blank one where it has none).
+    private var maps: [MTLTexture] = []
     private static let inFlight = 3
     private var frame = 0
     private let slots = DispatchSemaphore(value: MouthRenderer.inFlight)
@@ -157,6 +193,22 @@ final class MouthRenderer {
             meshes.append(g)
         }
         materials = asset.materials.map(Self.material)
+        maps = try makeMaps()
+    }
+
+    private func makeMaps() throws -> [MTLTexture] {
+        guard let commands = queue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() else { throw SetupError.noBuffer }
+        defer { blit.endEncoding(); commands.commit() }
+        return try asset.materials.map { m in
+            let map = m.map ?? MouthAsset.Material.Map(width: 1, height: 1, pixels: [0, 0, 128, 255])
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: map.width, height: map.height, mipmapped: map.width > 1)
+            d.usage = .shaderRead
+            d.storageMode = .shared
+            guard let t = device.makeTexture(descriptor: d) else { throw SetupError.noBuffer }
+            t.replace(region: MTLRegionMake2D(0, 0, map.width, map.height), mipmapLevel: 0, withBytes: map.pixels, bytesPerRow: map.width * 4)
+            if t.mipmapLevelCount > 1 { blit.generateMipmaps(for: t) }
+            return t
+        }
     }
 
     /// For each vertex, the triangle corners it sits on (triangle × 3 + corner), as start offsets
@@ -172,17 +224,26 @@ final class MouthRenderer {
     }
 
     private static func material(_ m: MouthAsset.Material) -> Material {
-        let kind: Float = switch m.kind { case .flat: 0; case .cel: 1; case .holdout: 2 }
+        let kind: Float = switch m.kind { case .flat: 0; case .cel: 1; case .holdout: 2; case .paint: 3 }
         var at = SIMD4<Float>(repeating: 0)
         var colors = [SIMD4<Float>](repeating: .zero, count: 4)
         for (i, b) in m.bands.prefix(4).enumerated() { at[i] = b.at; colors[i] = SIMD4(b.color, 1) }
         var strokes = [SIMD4<Float>](repeating: .zero, count: 4)
         for (i, s) in m.strokes.prefix(4).enumerated() { strokes[i] = s }
-        return Material(params: SIMD4(kind, Float(min(4, m.bands.count)), Float(min(4, m.strokes.count)), m.band),
+        var out = Material(params: SIMD4(kind, Float(min(4, m.bands.count)), Float(min(4, m.strokes.count)), m.band),
                         bandAt: at, bandColor: (colors[0], colors[1], colors[2], colors[3]),
                         bandTint: SIMD4(m.bandTint, m.strokeWidth),
                         strokes: (strokes[0], strokes[1], strokes[2], strokes[3]),
                         strokeColor: SIMD4(m.strokeColor, 1), color: SIMD4(m.color, 1))
+        if let ink = m.ink { out.inkColor = SIMD4(ink, 1) }
+        if let light = m.light { out.lightColor = SIMD4(light, 1) }
+        if let b = m.bounce, m.bands.count > 1 {
+            out.bounce = SIMD4(b.towards, b.cut)
+            out.bounceColor = SIMD4(b.color, m.bands[m.bands.count > 2 ? m.bands.count - 2 : m.bands.count - 1].at)
+        }
+        if let l = m.lipShade { out.lipShade = SIMD4(l.color, l.depth) }
+        out.shade.x = m.shadeRange
+        return out
     }
 
     // MARK: camera
@@ -259,10 +320,13 @@ final class MouthRenderer {
         let vp = Self.viewProjection(framing, aspect: Float(size.width / max(1, size.height)))
         let light = SIMD4(asset.view.lightTowards, 0)
 
+        let rim = model.rim()
+        enc.setFragmentBytes(rim, length: rim.count * MemoryLayout<Float>.stride, index: 2)
+
         func draw(_ i: Int, outline: Bool) {
             let mesh = asset.meshes[i], g = meshes[i]
             let bone = mesh.binding == .jaw ? (mesh.name == "Tongue" ? model.tongue : model.matrices[model.rig.jawBone]) : matrix_identity_float4x4
-            var d = Draw(model: head * bone, viewProj: vp, light: light,
+            var d = Draw(model: head * bone, viewProj: vp, bone: bone, light: light,
                          misc: SIMD4(outline ? (mesh.outline?.thickness ?? 0) : 0, asset.view.diffuse, asset.view.ambient, 0))
             let pos = g.skin?.ring[slot].positions ?? g.positions
             let nrm = g.skin?.ring[slot].normals ?? g.normals
@@ -273,7 +337,9 @@ final class MouthRenderer {
             enc.setVertexBuffer(g.uv, offset: 0, index: 3)
             enc.setVertexBuffer(g.ink, offset: 0, index: 4)
             enc.setVertexBytes(&d, length: MemoryLayout<Draw>.stride, index: 5)
-            var m = materials[outline ? (mesh.outline?.material ?? mesh.material) : mesh.material]
+            let used = outline ? (mesh.outline?.material ?? mesh.material) : mesh.material
+            var m = materials[used]
+            enc.setFragmentTexture(maps[used], index: 0)
             enc.setFragmentBytes(&m, length: MemoryLayout<Material>.stride, index: 0)
             enc.setFragmentBytes(&d, length: MemoryLayout<Draw>.stride, index: 1)
             enc.setCullMode(outline ? .front : .none)

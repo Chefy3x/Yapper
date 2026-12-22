@@ -1,5 +1,5 @@
 # Detail for the Loud Mouth: hand-placed ink creases, painted lights and shadow feathering, sculpted
-# teeth and scalloped gums. build_mouth.py uses it for looks with detail=True.
+# teeth. build_mouth.py uses it for looks with detail=True.
 #
 # Paint is a small map per part, in the part's own (u, v), with three channels:
 #   R  ink creases    distance to the nearest stroke's edge, 0.5 on it, more inside (crisp at any size)
@@ -10,6 +10,7 @@ import bpy, math, random
 import numpy as np
 
 RANGE = 0.05            # distance (world units) that R and G cover on each side of a stroke's edge
+SPECS = {}              # what each painted material is made of, for the export
 SHADE = 0.30            # how much brightness B's full swing adds or takes away
 
 
@@ -69,7 +70,7 @@ LIP_W, LIP_H = 2.4, 0.38          # a lip laid flat: s runs along it, t from the
 
 def lip_paint(upper, white=False, bold=False):
     """white: big white brush lights and only a few long creases. bold: the split lower lip's groove."""
-    c = Canvas(LIP_W, LIP_H, 1024, 192); rnd = random.Random(11 if upper else 23)
+    c = Canvas(LIP_W, LIP_H, 768, 144); rnd = random.Random(11 if upper else 23)
     T = c.Y / c.h; S = c.X / c.w
     # the roll into the mouth is in shadow, with an uneven edge
     edge = 0.15 + 0.025 * np.sin(S * 31) + 0.018 * np.sin(S * 73 + 1)
@@ -115,7 +116,7 @@ def lip_paint(upper, white=False, bold=False):
 TOOTH_W, TOOTH_H, CELLS = 0.25, 0.5, 8      # one map holds eight teeth side by side; v runs root -> tip
 
 def tooth_paint(gold=None):
-    c = Canvas(TOOTH_W * CELLS, TOOTH_H, 1024, 256); rnd = random.Random(5)
+    c = Canvas(TOOTH_W * CELLS, TOOTH_H, 640, 160); rnd = random.Random(5)
     V = c.Y / c.h
     for i in range(CELLS):
         U = c.X / TOOTH_W - i; cell = (U >= 0) & (U < 1)
@@ -134,7 +135,7 @@ def tooth_paint(gold=None):
     return c
 
 def tongue_paint(white=False):
-    c = Canvas(1.44, 0.72, 512, 256); S = c.X / c.w; T = c.Y / c.h
+    c = Canvas(1.44, 0.72, 256, 128); S = c.X / c.w; T = c.Y / c.h
     c.curve("ink", (0.5, 0.97), (0.492, 0.75), (0.503, 0.42), 0.013, 0.0005)
     for s, t0, t1 in ((0.40, 0.90, 0.68), (0.60, 0.90, 0.70), (0.30, 0.80, 0.62), (0.70, 0.80, 0.63)):
         c.curve("ink", (s, t0), (s + (s - 0.5) * 0.04, (t0 + t1) / 2), (s + (s - 0.5) * 0.12, t1), 0.0065, 0.0005)
@@ -168,10 +169,14 @@ def mix(nt, k, a, b):
         else: nt.links.new(v, n.inputs[i])
     return n.outputs[2]
 
-def painted(name, bands, light_dir, image=None, ink=None, light=None, bounce=None, rig=None, rim=None, lip_shade=None):
+def painted(name, bands, light_dir, canvas=None, ink=None, light=None, bounce=None, rig=None, rim=None, lip_shade=None):
     """Cel bands [(from brightness, colour)...] from one sun, nudged by the paint, with ink and lights
     on top. bounce: (direction, cut, colour), a second light that only shows in the shadows.
     rim: a map of the upper lip's edge height across x; what sits just under it takes lip_shade."""
+    image = canvas.image(name) if canvas else None
+    SPECS[name] = dict(bands=bands, canvas=canvas, ink=ink, light=light, bounce=bounce, lip_shade=lip_shade)
+    plain = bpy.data.materials.get(name)
+    if plain: plain.name = name + " plain"       # the export finds materials by name
     m = bpy.data.materials.new(name); m.use_nodes = True
     nt = m.node_tree; nt.nodes.clear(); N, L = nt.nodes.new, nt.links.new
     geo = N("ShaderNodeNewGeometry")

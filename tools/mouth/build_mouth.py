@@ -1,5 +1,5 @@
 # The Loud Mouth: Yapper's 3D cartoon mouth for the Voice In pill, built and rigged in Blender.
-# Closed lens-shaped lips on a fixed (s, t) grid, crooked cream teeth with one gold tooth, a tongue
+# Closed lens-shaped lips on a fixed (s, t) grid, cream teeth with one gold tooth, a tongue
 # and a dark inside; an anatomy rig (upper teeth fixed to the head, a jaw hinged far back that
 # carries the lower teeth and tongue, two rings of lip bones); matte cel shading and an ink outline.
 #
@@ -23,8 +23,8 @@ TRACK = POS[1] if len(POS) > 1 else None
 os.makedirs(out, exist_ok=True)
 
 # ---------- looks ----------
-# ref is the app's look (picked 2026-10-19); export with no --look to get it.
-# v1: the first version in the app. ref: closer to the reference art
+# snarl is the app's look (picked 2026-12-22, see below); export with no --look to get it.
+# v1: the first version in the app. ref: the app's look before it, closer to the reference art
 # (big crooked outlined teeth with gaps, long pointed corners, a deep cupid's bow, bolder ink, a
 # franker view, a wider jaw). gloss adds painted white highlights; deep adds a third
 # cel band and darker shadows for more form.
@@ -53,7 +53,7 @@ LOOKS["carved"] = {**LOOKS["ref"], "detail": True, "wave": 0.022, "pillow": 1.0,
 LOOKS["snarl"] = {**LOOKS["carved"], "peaks": 0.12, "cleft": 0.075, "wave": 0.045, "pillow": 1.35, "corner_ext": 0.26, "fangs": True, "lip_ink": 0.062,
                    "arch": 0.12, "mound": 0.15, "upper_lift": 0.06}
 LOOKS["brush"] = {**LOOKS["carved"], "white": True}
-LOOK_NAME = next((a.split("=", 1)[1] for a in ARGS if a.startswith("--look=")), "ref")
+LOOK_NAME = next((a.split("=", 1)[1] for a in ARGS if a.startswith("--look=")), "snarl")
 LOOK = {"corner_ext": 0.08, "bow": 0.19, "ends": 0.45, "lip_ink": 0.045, "teeth": "v1", "tooth_ink": 0.022,
         "teeth_tilt": 1.0, "teeth_fill": 0.9, "teeth_h": 1.0, "teeth_round": 0.2, "teeth_push": 1.0, "teeth_even": False,
         "jaw_deg": 11.0, "follow_lo": 0.62, "follow_reach": 0.74, "follow_od": (0.24, 0.38), "oval_drop": 0.10, "upper_lift": 0.03, "pitch": 6.0, "yaw": -12.0, "roll": 4.0, "lips": "v1",
@@ -365,14 +365,14 @@ if LOOK["detail"]:
     rim_map = bpy.data.images.new("Rim", 256, 1, alpha=False, float_buffer=True); rim_map.colorspace_settings.name = "Non-Color"
     RIG = bpy.data.objects.new("Mouth", None)
     LIP_BANDS = [(0, srgb(0x8C1612)), (0.060, srgb(0xB9231C)), (0.150, srgb(0xE8392B)), (0.268, srgb(0xF4573F))]
-    lip_mat = lambda n, up: detail.painted(n, LIP_BANDS, SUN, detail.lip_paint(up, white, LOOK["fangs"]).image(n), ink=srgb(0x2A0808),
+    lip_mat = lambda n, up: detail.painted(n, LIP_BANDS, SUN, detail.lip_paint(up, white, LOOK["fangs"]), ink=srgb(0x2A0808),
                                            light=srgb(0xFFF6EE) if white else srgb(0xFF8468), bounce=(BOUNCE, 0.93, srgb(0xC22A20)))
     m_lip_up, m_lip = lip_mat("LipUpper", True), lip_mat("LipLower", False)
     shadow = dict(rig=RIG, rim=rim_map)
     m_tooth = detail.painted("Tooth", [(0, srgb(0xB9A67C)), (0.075, srgb(0xDDD0A9)), (0.14, srgb(0xF9F3E0))], SUN,
-                             detail.tooth_paint().image("Tooth"), ink=srgb(0x3A2C1C), light=srgb(0xFFFFFF), lip_shade=(0.07, srgb(0xC4B48E)), **shadow)
+                             detail.tooth_paint(), ink=srgb(0x3A2C1C), light=srgb(0xFFFFFF), lip_shade=(0.07, srgb(0xC4B48E)), **shadow)
     m_metal = detail.painted("Gold", [(0, srgb(0x7A4E0E)), (0.09, srgb(0xC58A1D)), (0.17, srgb(0xF2BE3A)), (0.30, srgb(0xFFEFB0))], SUN,
-                             detail.tooth_paint(GOLD).image("Gold"), lip_shade=(0.075, srgb(0x8A5A12)), **shadow)
+                             detail.tooth_paint(GOLD), lip_shade=(0.075, srgb(0x8A5A12)), **shadow)
 
 def outline(ob, thick, mats):
     for m in mats: ob.data.materials.append(m)
@@ -696,7 +696,7 @@ if LOOK["detail"]:
     for l in tongue.data.loops:
         c = tongue.data.vertices[l.vertex_index].co; uvl.data[l.index].uv = ((c.x + 0.72) / 1.44, (c.z + 0.26) / 0.72)
     m_tongue2 = detail.painted("Tongue2", [(0, srgb(0x8E2430)), (0.085, srgb(0xC9434B)), (0.15, srgb(0xEF6A67)), (0.262, srgb(0xFF978B))], SUN,
-                               detail.tongue_paint(LOOK["white"]).image("Tongue2"), ink=srgb(0x7A1E28),
+                               detail.tongue_paint(LOOK["white"]), ink=srgb(0x7A1E28),
                                light=srgb(0xFFF6EE) if LOOK["white"] else srgb(0xFFB9AC), lip_shade=(0.13, srgb(0xA5303A)), **shadow)
 ink_shell(tongue, m_tongue2); tongue.parent = rig
 for p in tongue.data.polygons: p.use_smooth = True
@@ -1022,6 +1022,16 @@ def export(rig_path, fix_dir):
 
     def mat_info(m):
         if m.name == "Skin": return {"kind": "holdout"}
+        if m.name in detail.SPECS:
+            sp = detail.SPECS[m.name]; info = {"kind": "paint", "bands": [{"at": float(a), "color": list(c)} for a, c in sp["bands"]]}
+            if sp["canvas"]:
+                px = (sp["canvas"].pixels() * 255 + 0.5).astype("uint8")
+                info["map"] = {**put("B", px.tobytes()), "width": sp["canvas"].pw, "height": sp["canvas"].ph}; info["shadeRange"] = 2 * detail.SHADE
+            for k in ("ink", "light"):
+                if sp[k]: info[k] = list(sp[k])
+            if sp["bounce"]: d_, cut, c = sp["bounce"]; info["bounce"] = {"towards": list(d_), "cut": cut, "color": list(c)}
+            if sp["lip_shade"]: info["lipShade"] = {"depth": sp["lip_shade"][0], "color": list(sp["lip_shade"][1])}
+            return info
         nt = m.node_tree
         em = next(n for n in nt.nodes if n.type == "EMISSION")
         ramps = [n for n in nt.nodes if n.type == "VALTORGB"]
@@ -1075,7 +1085,8 @@ def export(rig_path, fix_dir):
             else:
                 ink = [1.0] * len(me.vertices)
         P, N, H, UV, W, IDX = [], [], [], [], [], []
-        if skinned:                            # one vertex per mesh vertex: the app re-skins them
+        smooth = all(p.use_smooth for p in ob.data.polygons)
+        if skinned or (LOOK["detail"] and smooth):   # one vertex per mesh vertex: the app re-skins them
             for v in me.vertices:
                 P += v.co[:]; N += vn[v.index][:]; H += vn[v.index][:]; W.append(ink[v.index])
             stv = [(0.0, 0.0)] * len(me.vertices)
@@ -1083,20 +1094,20 @@ def export(rig_path, fix_dir):
                 for l in me.loops: stv[l.vertex_index] = tuple(uv.data[l.index].uv)
             for a, b in stv: UV += [a, b]
             for t in me.loop_triangles: IDX += list(t.vertices)
+        if skinned:
             ws, wb, wv = [0], [], []
             for v in ob.data.vertices:
                 for g in v.groups:
                     nm = groups[g.group]
                     if nm in bix and g.weight > 0: wb.append(bix[nm]); wv.append(g.weight)
                 ws.append(len(wb))
-        else:                                  # rigid: split per corner so flat faces stay flat
+        elif not (LOOK["detail"] and smooth):  # rigid: split per corner so flat faces stay flat
             cn = me.corner_normals
             for t in me.loop_triangles:
                 for li, vi in zip(t.loops, t.vertices):
                     IDX.append(len(P) // 3)
                     P += me.vertices[vi].co[:]; N += cn[li].vector[:]; H += vn[vi][:]; W.append(ink[vi])
                     UV += list(uv.data[li].uv) if uv else [0.0, 0.0]
-        smooth = all(p.use_smooth for p in ob.data.polygons)
         o = {"name": name, "material": mat_id(ob.data.materials[0]), "smooth": smooth,
              "vertexCount": len(P) // 3, "position": put("f", P), "normal": put("f", N),
              "hullNormal": put("f", H), "uv": put("f", UV), "ink": put("f", W), "index": put("I", IDX)}
@@ -1111,6 +1122,7 @@ def export(rig_path, fix_dir):
         "bones": bones,
         "look": LOOK_NAME,
         "rig": {"hinge": list(HINGE), "jawMax": JAW_MAX, "nodes": NODES, "wrap": WRAP, "upperLift": LOOK["upper_lift"], "ovalDrop": LOOK["oval_drop"],
+                "arch": LOOK["arch"], "mound": LOOK["mound"],
                 "ring": {n: {"p": list(RING[n]), "s": S_OF[n], "follow": FOLLOW[n]} for n in RING},
                 "upIn": UP_IN, "loIn": LO_IN, "upOut": UP_OUT, "loOut": LO_OUT,
                 "tune": {n: list(v) for n, v in TUNE.items()}},

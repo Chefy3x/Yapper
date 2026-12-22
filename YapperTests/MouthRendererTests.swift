@@ -71,7 +71,7 @@ struct MouthRendererTests {
             let colour = Double(colourSum) / Double(max(1, colourCount))
             print("mouth golden \(name): silhouette IoU \(String(format: "%.3f", iou)), mean colour diff \(String(format: "%.1f", colour))/255 → \(Self.out.path)")
             #expect(iou > 0.95, "\(name): silhouette IoU \(iou)")
-            #expect(colour < 14, "\(name): mean colour difference \(colour)/255")
+            #expect(colour < 6, "\(name): mean colour difference \(colour)/255")
         }
     }
 
@@ -97,6 +97,35 @@ struct MouthRendererTests {
                 #expect(inked == 0, "\(name) \(mesh.name): \(inked) differing normals carry outline")
             }
         }
+    }
+
+    /// The hand-made detail reaches the screen: without the paint maps a face loses its ink and lights.
+    @Test func paintedDetailShows() throws {
+        let asset = try MouthRigTests.asset()
+        for name in ["LipUpper", "LipLower", "Tooth", "Gold", "Tongue2"] {
+            #expect(asset.materials.first { $0.name == name }?.map != nil, "\(name) has no paint")
+        }
+        var bare = asset
+        for i in bare.materials.indices { bare.materials[i].map = nil }
+        func draw(_ a: MouthAsset) throws -> Pixels {
+            let model = MouthModel(asset: a, springs: 0)
+            model.pose(MouthPose(J: 1), dt: 0)
+            return Pixels(try #require(try MouthRenderer(asset: a).image(model, framing: MouthFraming(), width: 640, height: 400)))
+        }
+        let with = try draw(asset), without = try draw(bare)
+        let changed = (0..<(with.width * with.height)).filter { i in (0..<3).contains { abs(Int(with.rgba[4 * i + $0]) - Int(without.rgba[4 * i + $0])) > 24 } }.count
+        #expect(changed > 2000, "only \(changed) pixels carry paint")
+    }
+
+    /// The shadow on the teeth hangs from the upper lip, so it has to rise with it as the mouth opens.
+    @Test func theShadowOnTheTeethFollowsTheUpperLip() throws {
+        let model = MouthModel(asset: try MouthRigTests.asset(), springs: 0)
+        model.pose(MouthPose(), dt: 0)
+        let shut = model.rim()
+        model.pose(MouthPose(J: 1), dt: 0)
+        let open = model.rim()
+        #expect(shut.count == MouthModel.rimCount && shut.allSatisfy(\.isFinite) && open.allSatisfy(\.isFinite))
+        #expect(open[MouthModel.rimCount * 3 / 8] > shut[MouthModel.rimCount * 3 / 8] + 0.05)   // under the left peak
     }
 
     @Test func heldShapeCostsLittle() throws {
