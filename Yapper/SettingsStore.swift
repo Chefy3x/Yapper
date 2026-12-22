@@ -17,7 +17,8 @@ final class SettingsStore: ObservableObject {
         case fallbackOrder
         case useNativeVoiceOffline
         case elevenLabsModelID
-        case openAIModelID
+        case openAIModelID   // no longer read; still marks an install as used
+        case retiredVoiceName
         case customVoicesJSON
         case playbackRate
         case miniPlayerTheme
@@ -66,8 +67,9 @@ final class SettingsStore: ObservableObject {
     @Published var elevenLabsModelID: String {
         didSet { defaults.set(elevenLabsModelID, forKey: Key.elevenLabsModelID.rawValue) }
     }
-    @Published var openAIModelID: String {
-        didSet { defaults.set(openAIModelID, forKey: Key.openAIModelID.rawValue) }
+    /// The OpenAI voice this user was moved off, until they've read why. Nil otherwise.
+    @Published var retiredVoiceName: String? {
+        didSet { defaults.set(retiredVoiceName, forKey: Key.retiredVoiceName.rawValue) }
     }
     /// Last-used mini-player playback speed (1.0 = normal). Persists so a chosen speed sticks
     /// across reads instead of resetting to 1× every time.
@@ -284,7 +286,7 @@ final class SettingsStore: ObservableObject {
         self.launchAtLogin = defaults.bool(forKey: Key.launchAtLogin.rawValue)
         let designRaw = defaults.string(forKey: "settingsDesign") ?? SettingsDesign.systemStyle.rawValue
         self.settingsDesign = SettingsDesign(rawValue: designRaw) ?? .systemStyle
-        self.openAIModelID = defaults.string(forKey: Key.openAIModelID.rawValue) ?? OpenAIModel.defaultModel.id
+        self.retiredVoiceName = defaults.string(forKey: Key.retiredVoiceName.rawValue)
         // Read before any didSet can fire, so the "is this a fresh install" probe above still
         // sees a pristine defaults domain.
         self.onboardingCompleted = defaults.bool(forKey: Key.onboardingCompleted.rawValue)

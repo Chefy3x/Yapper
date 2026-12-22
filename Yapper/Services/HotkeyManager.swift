@@ -41,7 +41,9 @@ final class HotkeyManager {
     var onKeyAbandoned: (() -> Void)?
     var onReadSelection: (() -> Void)?
     var onToggleConversationMode: (() -> Void)?
+    #if DEBUG
     var onDumpAXTree: (() -> Void)?
+    #endif
     var onSkipNext: (() -> Void)?
     var onRepasteLast: (() -> Void)?
     /// Space during a talk hold: keep the mic open after the key comes up.
@@ -116,7 +118,7 @@ final class HotkeyManager {
         CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         self.runLoopSource = source
-        Log.hotkey.info("HotkeyManager installed on \(self.key.displayName, privacy: .public) (tap / hold / +S / +Return / +→ / +D).")
+        Log.hotkey.info("HotkeyManager installed on \(self.key.displayName, privacy: .public) (tap / hold / +S / +Return / +→).")
     }
 
     func uninstall() {
@@ -242,11 +244,13 @@ final class HotkeyManager {
                 DispatchQueue.main.async { [weak self] in self?.onReadSelection?() }
                 return nil
             }
-            // Key + D -> AX tree dump (debug, swallowed)
+            #if DEBUG
+            // Key + D -> AX tree dump (swallowed). In release builds it stays the app's.
             if keyCode == KeyCode.d {
                 DispatchQueue.main.async { [weak self] in self?.onDumpAXTree?() }
                 return nil
             }
+            #endif
             // Key + V -> paste the last transcript again (swallowed). With Right ⌘ as the Yapper
             // key that chord is the system's own paste, so it stays the app's.
             if keyCode == KeyCode.v, key != .rightCommand {
@@ -303,8 +307,10 @@ final class HotkeyManager {
         case .repasteLast:        onRepasteLast?()
         case .toggleConversation: onToggleConversationMode?()
         case .skipNext:           onSkipNext?()
-        case .dumpAXTree:         onDumpAXTree?()
         case .pressReturn:        onPressReturn?()
+        #if DEBUG
+        case .dumpAXTree:         onDumpAXTree?()
+        #endif
         }
     }
 

@@ -2,7 +2,6 @@ import Foundation
 
 enum TTSProvider: String, Codable, CaseIterable {
     case elevenLabs
-    case openAI
     case macOSNative
 }
 
@@ -22,6 +21,15 @@ struct VoicePreset: Identifiable, Hashable, Codable {
         language: "en"
     )
 
+    /// Free, offline and on every Mac: the one voice that needs nothing set up.
+    static let macOSSystem = VoicePreset(
+        id: "system",
+        displayName: "macOS System",
+        provider: .macOSNative,
+        providerVoiceID: "com.apple.voice.compact.en-US.Samantha",
+        language: "en"
+    )
+
     static let presets: [VoicePreset] = [
         defaultPreset,
         VoicePreset(id: "chris", displayName: "Chris", provider: .elevenLabs, providerVoiceID: "iP95p4xoKVk53GoZ742B", language: "en"),
@@ -29,17 +37,33 @@ struct VoicePreset: Identifiable, Hashable, Codable {
         VoicePreset(id: "adam", displayName: "Adam", provider: .elevenLabs, providerVoiceID: "pNInz6obpgDQGcFmaJgB", language: "en"),
         VoicePreset(id: "bella", displayName: "Bella", provider: .elevenLabs, providerVoiceID: "EXAVITQu4vr4xnSDxMaL", language: "en"),
         VoicePreset(id: "antoni", displayName: "Antoni", provider: .elevenLabs, providerVoiceID: "ErXwobaYiN019PkySvjV", language: "en"),
-        VoicePreset(id: "system", displayName: "macOS System", provider: .macOSNative, providerVoiceID: "com.apple.voice.compact.en-US.Samantha", language: "en"),
-
-        // OpenAI. `marin` and `cedar` are the current best-quality pair and are listed first;
-        // the rest are the long-standing set that the older tts-1 models also accept.
-        VoicePreset(id: "openai-marin", displayName: "Marin", provider: .openAI, providerVoiceID: "marin", language: "en"),
-        VoicePreset(id: "openai-cedar", displayName: "Cedar", provider: .openAI, providerVoiceID: "cedar", language: "en"),
-        VoicePreset(id: "openai-alloy", displayName: "Alloy", provider: .openAI, providerVoiceID: "alloy", language: "en"),
-        VoicePreset(id: "openai-echo", displayName: "Echo", provider: .openAI, providerVoiceID: "echo", language: "en"),
-        VoicePreset(id: "openai-fable", displayName: "Fable", provider: .openAI, providerVoiceID: "fable", language: "en"),
-        VoicePreset(id: "openai-onyx", displayName: "Onyx", provider: .openAI, providerVoiceID: "onyx", language: "en"),
-        VoicePreset(id: "openai-nova", displayName: "Nova", provider: .openAI, providerVoiceID: "nova", language: "en"),
-        VoicePreset(id: "openai-shimmer", displayName: "Shimmer", provider: .openAI, providerVoiceID: "shimmer", language: "en")
+        macOSSystem
     ]
+}
+
+/// OpenAI shuts down every speech model Yapper used on January 6, 2027, so its voices are gone.
+/// Someone who had one picked moves to the Mac's own voice, which works with no key and costs
+/// nothing, and is told so (see `AppDelegate`).
+enum RetiredOpenAIVoices {
+    /// Voice ids Yapper used to save as the active voice, with the names it showed.
+    static let names: [String: String] = [
+        "openai-marin": "Marin", "openai-cedar": "Cedar", "openai-alloy": "Alloy", "openai-echo": "Echo",
+        "openai-fable": "Fable", "openai-onyx": "Onyx", "openai-nova": "Nova", "openai-shimmer": "Shimmer",
+    ]
+
+    static let reason = "OpenAI is shutting down the voice models Yapper used on January 6, 2027, so Yapper no longer offers OpenAI voices."
+
+    static func notice(voiceName: String) -> String {
+        reason + " You were using \(voiceName). Yapper now reads in the Mac's built-in voice, which is free and works offline."
+            + "\n\nTo choose another voice, open Settings → Voices. ElevenLabs voices still work with your own key."
+    }
+}
+
+extension VoicePreset {
+    /// The voice to start with for a saved id. `retiredName` is set when that voice was an OpenAI
+    /// one and the user has to be told it changed.
+    static func restore(savedID: String, customVoices: [VoicePreset]) -> (voice: VoicePreset, retiredName: String?) {
+        if let retired = RetiredOpenAIVoices.names[savedID] { return (.macOSSystem, retired) }
+        return ((presets + customVoices).first { $0.id == savedID } ?? defaultPreset, nil)
+    }
 }

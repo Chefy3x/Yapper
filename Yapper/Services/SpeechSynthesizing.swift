@@ -48,20 +48,3 @@ struct ElevenLabsSynthesizer: SpeechSynthesizing {
         return SpeechSegment(data: result.data, requestID: result.requestID)
     }
 }
-
-/// OpenAI. The API offers neither stitching nor neighbour conditioning, so those arguments are
-/// accepted and dropped rather than faked into something that reads like continuity.
-struct OpenAISynthesizer: SpeechSynthesizing {
-    let voice: String
-    let modelID: String
-    let apiKey: String
-
-    func synthesize(text: String, previousText: String?, nextText: String?,
-                    previousRequestIDs: [String]) async throws -> SpeechSegment {
-        let data = try await OpenAIClient.synthesize(
-            OpenAIClient.Request(voice: voice, text: text, modelID: modelID),
-            apiKey: apiKey
-        )
-        return SpeechSegment(data: data, requestID: nil)
-    }
-}

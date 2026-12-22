@@ -6,7 +6,7 @@ import Foundation
 final class TTSCoordinator: ObservableObject {
 
     enum Engine {
-        /// Any provider that streams synthesized audio segment by segment — ElevenLabs, OpenAI,
+        /// Any provider that streams synthesized audio segment by segment: ElevenLabs,
         /// and anything added later. The player doesn't know or care which.
         case streaming(SentenceStreamPlayer)
         case native(NativeTTSSpeaker)
@@ -143,14 +143,6 @@ final class TTSCoordinator: ObservableObject {
                 modelID: settings.elevenLabsModelID,
                 outputFormat: "mp3_44100_128",
                 voiceSettings: .natural,
-                apiKey: key
-            )
-        case .openAI:
-            let key = keychain.get(.openAIKey) ?? ""
-            guard !key.isEmpty else { return nil }
-            return OpenAISynthesizer(
-                voice: voice.providerVoiceID,
-                modelID: settings.openAIModelID,
                 apiKey: key
             )
         case .macOSNative:
