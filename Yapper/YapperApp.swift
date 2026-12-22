@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Start Sparkle's scheduled update checks.
         _ = UpdaterService.shared
         explainRetiredVoice()
+        LeftoverDebugText.deleteAtLaunch()
     }
 
     /// Once, for someone whose OpenAI voice was replaced: what changed, why, and where to change it.
