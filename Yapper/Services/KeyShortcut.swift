@@ -8,8 +8,12 @@ import Foundation
 /// Press Return has no Yapper-key gesture at all: it's shortcuts only, so any key or mouse button
 /// can be Return.
 enum HotkeyAction: String, CaseIterable, Codable, Identifiable, Sendable {
-    case readLatest, talk, keepListening, readSelection, repasteLast, toggleConversation, skipNext, dumpAXTree
+    case readLatest, talk, keepListening, readSelection, repasteLast, toggleConversation, skipNext
     case pressReturn
+    #if DEBUG
+    /// Development builds only: saves the focused window's accessibility tree.
+    case dumpAXTree
+    #endif
 
     var id: String { rawValue }
 
@@ -23,8 +27,10 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable, Sendable {
         case .repasteLast:        "Paste last dictation"
         case .toggleConversation: "Conversation Mode"
         case .skipNext:           "Skip ahead"
-        case .dumpAXTree:         "AX debug dump"
         case .pressReturn:        "Press Return"
+        #if DEBUG
+        case .dumpAXTree:         "AX debug dump"
+        #endif
         }
     }
 
@@ -40,8 +46,10 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable, Sendable {
         case .repasteLast:        [KeyShortcut.Code.v]
         case .toggleConversation: [KeyShortcut.Code.returnKey, KeyShortcut.Code.keypadEnter]
         case .skipNext:           [KeyShortcut.Code.rightArrow]
-        case .dumpAXTree:         [KeyShortcut.Code.d]
         case .pressReturn:        []
+        #if DEBUG
+        case .dumpAXTree:         [KeyShortcut.Code.d]
+        #endif
         }
     }
 }

@@ -43,6 +43,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         onboarding?.showIfNeeded()
         // Start Sparkle's scheduled update checks.
         _ = UpdaterService.shared
+        explainRetiredVoice()
+    }
+
+    /// Once, for someone whose OpenAI voice was replaced: what changed, why, and where to change it.
+    /// Asked again on the next launch until it's been answered.
+    @MainActor private func explainRetiredVoice() {
+        guard let name = AppState.shared.settings.retiredVoiceName else { return }
+        // From the run loop, not a main-queue block: a modal opened inside one would stop the
+        // queue the hotkeys run on until it closes.
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                let alert = NSAlert()
+                alert.messageText = "Your reading voice has changed"
+                alert.informativeText = RetiredOpenAIVoices.notice(voiceName: name)
+                alert.addButton(withTitle: "OK")
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+                AppState.shared.settings.retiredVoiceName = nil
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

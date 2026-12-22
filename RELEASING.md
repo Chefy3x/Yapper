@@ -49,15 +49,24 @@ The script:
    Settings → Privacy & Security, which the site's setup section walks through.
 4. Signs the DMG with the Sparkle key and prepends an entry to
    `site/appcast.xml`.
-5. Asks before publishing: commits the version bump + appcast, pushes, and
-   creates the GitHub release with the DMG attached.
+5. Asks before publishing, then, in this order: commits the version bump +
+   appcast, pushes the tag, creates the GitHub release with the DMG attached,
+   downloads that DMG back to check it, and only then pushes `main`.
 
-Review the staged diff before answering yes at step 5. Updates go live the
-moment the appcast lands on `main`; running apps pick them up on their next
+It refuses to start unless you're on `main` and level with `origin/main`, and the version is
+new: an existing tag or release counts as used, even a draft.
+
+Review the diff before answering yes at step 5. Updates go live the moment the
+appcast lands on `main`, which is why that push comes last: if anything before
+it fails, no update has been announced, and the script prints the one command
+that picks up where it stopped. Running apps pick an update up on their next
 scheduled check, or immediately via Settings → About → *Check for Updates…*.
+
+`scripts/test-release.sh` checks that order and the branch rule in a temp folder,
+with stand-ins for GitHub. It publishes nothing.
 
 ## If a release goes bad
 
-Delete the GitHub release and tag, remove the `<item>` from
-`site/appcast.xml`, and push. Apps that already updated stay on the pulled
+Remove the `<item>` from `site/appcast.xml` and push, then delete the GitHub
+release and tag, so nobody is offered a download that's gone. Apps that already updated stay on the pulled
 version until the next release; ship a fixed version promptly.

@@ -11,6 +11,7 @@ final class Keychain {
 
     enum Account: String {
         case elevenLabsKey = "elevenlabs.api.key"
+        /// Nothing uses it since OpenAI voices went; Settings → Providers offers to remove it.
         case openAIKey = "openai.api.key"
     }
 

@@ -40,36 +40,6 @@ final class AccessibilityReader {
         )
     }
 
-    /// Returns the AX dump of the frontmost app's focused window as a string.
-    /// Used to figure out where each app puts its message text.
-    @MainActor
-    static func dumpFocusedWindow() -> String {
-        guard let front = frontmost() else { return "[no frontmost app]" }
-        let header = "Front app: \(front.localizedName ?? "?") (\(front.bundleID ?? "?")) pid=\(front.pid)\n"
-
-        let appElement = AXUIElementCreateApplication(front.pid)
-
-        // Force Chromium/Electron apps to expose their accessibility tree.
-        // No-op for native apps; some respond to AXEnhancedUserInterface instead.
-        enableManualAccessibility(on: appElement)
-
-        var focusedWindow: AnyObject?
-        let status = AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &focusedWindow)
-        guard status == .success, let focusedWindow else {
-            return header + "[no focused window — AX error \(status.rawValue)]"
-        }
-
-        let window = focusedWindow as! AXUIElement
-        enableManualAccessibility(on: window)
-
-        // Give Chromium a beat to populate the tree after enabling.
-        Thread.sleep(forTimeInterval: 2.0)
-
-        var out = header + "Window tree:\n"
-        walk(window, depth: 0, into: &out, maxDepth: 40, maxChildrenPerLevel: 200)
-        return out
-    }
-
     /// Tells the target process to expose its full AX tree. For Chromium/Electron apps,
     /// this triggers the renderer to build the accessibility tree from the DOM.
     private static func enableManualAccessibility(on element: AXUIElement) {
@@ -816,6 +786,47 @@ final class AccessibilityReader {
         }
     }
 
+    private static func stringAttr(_ element: AXUIElement, _ attr: CFString) -> String? {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, attr, &value) == .success else { return nil }
+        if let s = value as? String { return s }
+        if let n = value as? NSNumber { return n.stringValue }
+        return nil
+    }
+
+    #if DEBUG
+    // MARK: - Accessibility tree dump (development builds only)
+
+    /// Returns the AX dump of the frontmost app's focused window as a string.
+    /// Used to figure out where each app puts its message text.
+    @MainActor
+    static func dumpFocusedWindow() -> String {
+        guard let front = frontmost() else { return "[no frontmost app]" }
+        let header = "Front app: \(front.localizedName ?? "?") (\(front.bundleID ?? "?")) pid=\(front.pid)\n"
+
+        let appElement = AXUIElementCreateApplication(front.pid)
+
+        // Force Chromium/Electron apps to expose their accessibility tree.
+        // No-op for native apps; some respond to AXEnhancedUserInterface instead.
+        enableManualAccessibility(on: appElement)
+
+        var focusedWindow: AnyObject?
+        let status = AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &focusedWindow)
+        guard status == .success, let focusedWindow else {
+            return header + "[no focused window — AX error \(status.rawValue)]"
+        }
+
+        let window = focusedWindow as! AXUIElement
+        enableManualAccessibility(on: window)
+
+        // Give Chromium a beat to populate the tree after enabling.
+        Thread.sleep(forTimeInterval: 2.0)
+
+        var out = header + "Window tree:\n"
+        walk(window, depth: 0, into: &out, maxDepth: 40, maxChildrenPerLevel: 200)
+        return out
+    }
+
     /// Save the dump under ~/Library/Application Support/Yapper/ax-dumps/ for inspection.
     @MainActor
     @discardableResult
@@ -836,8 +847,6 @@ final class AccessibilityReader {
             return nil
         }
     }
-
-    // MARK: - Tree walker
 
     private static func walk(_ element: AXUIElement, depth: Int, into out: inout String, maxDepth: Int, maxChildrenPerLevel: Int) {
         if depth > maxDepth { return }
@@ -869,17 +878,10 @@ final class AccessibilityReader {
         }
     }
 
-    private static func stringAttr(_ element: AXUIElement, _ attr: CFString) -> String? {
-        var value: AnyObject?
-        guard AXUIElementCopyAttributeValue(element, attr, &value) == .success else { return nil }
-        if let s = value as? String { return s }
-        if let n = value as? NSNumber { return n.stringValue }
-        return nil
-    }
-
     private static func snippet(_ s: String, limit: Int = 200) -> String {
         let one = s.replacingOccurrences(of: "\n", with: "\\n")
         if one.count <= limit { return one }
         return String(one.prefix(limit)) + "…"
     }
+    #endif
 }

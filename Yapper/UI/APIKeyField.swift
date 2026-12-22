@@ -2,26 +2,23 @@ import SwiftUI
 
 /// A provider credential, and everything that differs between them.
 enum KeyedProvider {
-    case elevenLabs, openAI
+    case elevenLabs
 
     var account: Keychain.Account {
         switch self {
         case .elevenLabs: .elevenLabsKey
-        case .openAI:     .openAIKey
         }
     }
 
     var displayName: String {
         switch self {
         case .elevenLabs: "ElevenLabs"
-        case .openAI:     "OpenAI"
         }
     }
 
     var placeholder: String {
         switch self {
         case .elevenLabs: "xi-•••••••••••••••••••••••"
-        case .openAI:     "sk-•••••••••••••••••••••••"
         }
     }
 
@@ -30,14 +27,12 @@ enum KeyedProvider {
     var consoleURL: URL {
         switch self {
         case .elevenLabs: URL(string: "https://elevenlabs.io/app/developers/api-keys")!
-        case .openAI:     URL(string: "https://platform.openai.com/api-keys")!
         }
     }
 
     func validate(_ key: String) async -> APIKeyCheck {
         switch self {
         case .elevenLabs: await ElevenLabsClient.validate(apiKey: key)
-        case .openAI:     await OpenAIClient.validate(apiKey: key)
         }
     }
 }

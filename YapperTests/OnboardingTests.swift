@@ -60,8 +60,8 @@ struct ShortcutReferenceTests {
         #expect(ShortcutReference.all(yapperKey: .rightOption).count == 7)
     }
 
-    // Right ⌘ + D dumps the accessibility tree to disk. It's a debug affordance that belongs in
-    // Settings only — surfacing it in the menu would put a developer tool in everyone's face.
+    // The accessibility-tree dump exists in development builds only, and even there it stays out of
+    // the menu and the guide.
     @Test func omitsTheDebugAXDump() {
         let labels = ShortcutReference.all(yapperKey: .rightOption).map { $0.label.lowercased() }
         #expect(!labels.contains { $0.contains("debug") || $0.contains("dump") })
@@ -83,7 +83,9 @@ struct ShortcutReferenceTests {
         #expect(ShortcutReference.items(in: .readAloud, yapperKey: key).count == 3)
         #expect(ShortcutReference.items(in: .voiceIn, yapperKey: key).count == 3)
         #expect(ShortcutReference.items(in: .conversation, yapperKey: key).count == 1)
+        #if DEBUG
         #expect(ShortcutReference.items(in: .debugging, yapperKey: key).isEmpty)
+        #endif
     }
 
     // The menu and Settings → Hotkeys say the same name for the same action.
@@ -93,10 +95,19 @@ struct ShortcutReferenceTests {
         }
     }
 
-    // Every action has a side, and only the AX dump is a debugging one.
-    @Test func everyActionHasAGroup() {
-        let debugging = HotkeyAction.allCases.filter { ShortcutReference.group(of: $0) == .debugging }
-        #expect(debugging == [.dumpAXTree])
+    // Every action a release build has belongs to an everyday group: nothing for debugging, and
+    // Yapper key + D is left to the app in front.
+    @Test func debuggingActionsAreForDevelopmentBuildsOnly() {
+        let other = HotkeyAction.allCases.filter { !ShortcutReference.Group.everyday.contains(ShortcutReference.group(of: $0)) }
+        let onD = HotkeyAction.allCases.filter { $0.chordKeyCodes.contains(KeyShortcut.Code.d) }
+        #if DEBUG
+        #expect(other == [.dumpAXTree])
+        #expect(onD == [.dumpAXTree])
+        #else
+        #expect(other.isEmpty)
+        #expect(onD.isEmpty)
+        #expect(HotkeyAction(rawValue: "dumpAXTree") == nil)
+        #endif
     }
 }
 
@@ -127,13 +138,5 @@ struct APIKeyCheckTests {
     // Guards the early return: a blank field must never become a network round-trip.
     @Test func blankKeyIsRejectedWithoutAskingTheNetwork() async {
         #expect(await ElevenLabsClient.validate(apiKey: "   ") == .rejected)
-        #expect(await OpenAIClient.validate(apiKey: "") == .rejected)
-    }
-
-    // Both providers share one verdict type, so a status means the same thing whichever API
-    // returned it. If these ever diverge, one provider's UI is lying.
-    @Test func bothProvidersShareOneVerdictVocabulary() {
-        #expect(APIKeyCheck.forStatus(200) == .valid)
-        #expect(APIKeyCheck.forStatus(401) == .rejected)
     }
 }

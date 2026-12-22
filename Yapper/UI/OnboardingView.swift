@@ -31,7 +31,6 @@ struct OnboardingView: View {
     @State private var step: Step
     @State private var gestureDone = false
     @State private var gestureHint: GestureHint?
-    @State private var keyProvider: KeyedProvider = .elevenLabs
 
     enum Step: Int, CaseIterable {
         case permission, readAloud, voiceIn, voice, manual
@@ -453,20 +452,11 @@ struct OnboardingView: View {
 
             Card(padding: 18) {
                 VStack(alignment: .leading, spacing: 14) {
-                    Picker("", selection: $keyProvider) {
-                        Text("ElevenLabs").tag(KeyedProvider.elevenLabs)
-                        Text("OpenAI").tag(KeyedProvider.openAI)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .fixedSize()
-
-                    APIKeyField(provider: keyProvider,
+                    APIKeyField(provider: .elevenLabs,
                                 previewAction: { state.tts.preview(state.activeVoice) },
-                                onSaved: { useVoice(from: keyProvider) })
-                        .id(keyProvider)   // a fresh field per provider, not one carrying the other's state
+                                onSaved: useElevenLabsVoice)
 
-                    Text("No key? Skip it. More voices, and the models, in Settings → Voices and Providers.")
+                    Text("No key? Skip it. More voices in Settings → Voices and Providers.")
                         .font(skin.body(11))
                         .foregroundStyle(Brand.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -503,18 +493,9 @@ struct OnboardingView: View {
         }
     }
 
-    /// A key that was just saved should be the voice "Hear it" plays. The default preset is an
-    /// ElevenLabs voice, so an OpenAI key alone would otherwise go on reading in the Mac's voice.
-    private func useVoice(from provider: KeyedProvider) {
-        switch provider {
-        case .elevenLabs:
-            if state.activeVoice.provider != .elevenLabs { state.activeVoice = .defaultPreset }
-        case .openAI:
-            if state.activeVoice.provider != .openAI,
-               let marin = VoicePreset.presets.first(where: { $0.id == "openai-marin" }) {
-                state.activeVoice = marin
-            }
-        }
+    /// A key that was just saved should be the voice "Hear it" plays.
+    private func useElevenLabsVoice() {
+        if state.activeVoice.provider != .elevenLabs { state.activeVoice = .defaultPreset }
     }
 
     // MARK: - Flow

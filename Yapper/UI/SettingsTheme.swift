@@ -386,8 +386,10 @@ enum ShortcutReference {
         case readAloud = "Read aloud"
         /// Both at once: Yapper reads, then listens for your answer.
         case conversation = "Conversation"
-        /// Settings → Hotkeys only; never in the menu or the guide.
+        #if DEBUG
+        /// Settings → Hotkeys in development builds only; never in the menu or the guide.
         case debugging = "For debugging"
+        #endif
 
         /// The groups the guide draws.
         static let everyday: [Group] = [.voiceIn, .readAloud, .conversation]
@@ -399,7 +401,9 @@ enum ShortcutReference {
         case .talk, .keepListening, .repasteLast, .pressReturn: .voiceIn
         case .readLatest, .readSelection, .skipNext:            .readAloud
         case .toggleConversation:                               .conversation
+        #if DEBUG
         case .dumpAXTree:                                       .debugging
+        #endif
         }
     }
 

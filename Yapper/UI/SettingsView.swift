@@ -630,7 +630,6 @@ private struct VoicesPanel: View {
         let all = VoicePreset.presets + settings.customVoices
         return [
             ("ElevenLabs", all.filter { $0.provider == .elevenLabs }),
-            ("OpenAI", all.filter { $0.provider == .openAI }),
             ("Built into macOS", all.filter { $0.provider == .macOSNative }),
         ].filter { !$0.voices.isEmpty }
     }
@@ -818,12 +817,14 @@ private struct HotkeysPanel: View {
                 }
             }
 
+            #if DEBUG
             VStack(alignment: .leading, spacing: 0) {
                 SectionLabel(text: ShortcutReference.Group.debugging.rawValue)
                 HotkeyList {
                     row(.dumpAXTree, subtitle: "Save the focused app's accessibility tree.", last: true)
                 }
             }
+            #endif
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "plus.circle")
@@ -920,7 +921,9 @@ private struct HotkeysPanel: View {
         case .repasteLast:        .letter("V")
         case .toggleConversation: .symbol("return")
         case .skipNext:           .symbol("arrow.right")
+        #if DEBUG
         case .dumpAXTree:         .letter("D")
+        #endif
         }
     }
 
@@ -1172,6 +1175,7 @@ private struct ProvidersPanel: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var settings: SettingsStore
     @Environment(\.settingsSkin) private var skin
+    @State private var hasOldOpenAIKey = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -1221,35 +1225,24 @@ private struct ProvidersPanel: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "OpenAI — optional, paid")
+                SectionLabel(text: "OpenAI — no longer available")
                 Card {
-                    VStack(alignment: .leading, spacing: 16) {
-                        APIKeyField(provider: .openAI)
-
-                        Rectangle().fill(Brand.line).frame(height: 1)
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Model")
-                                .settingsBody(13, .semibold)
-                            VStack(spacing: 8) {
-                                ForEach(OpenAIModel.allCases) { model in
-                                    ModelOption(
-                                        title: model.displayName,
-                                        subtitle: model.blurb,
-                                        isSelected: settings.openAIModelID == model.id,
-                                        onSelect: { settings.openAIModelID = model.id }
-                                    )
-                                }
+                    HStack(alignment: .center, spacing: 16) {
+                        RowLabel("OpenAI voices were removed",
+                                 subtitle: RetiredOpenAIVoices.reason
+                                    + (hasOldOpenAIKey ? " Your OpenAI key is still in your Keychain, and Yapper no longer uses it." : ""))
+                        Spacer()
+                        if hasOldOpenAIKey {
+                            Button("Remove key") {
+                                state.keychain.remove(.openAIKey)
+                                hasOldOpenAIKey = !(state.keychain.get(.openAIKey) ?? "").isEmpty
                             }
+                            .controlSize(.small)
                         }
-
-                        Text("OpenAI voices synthesize one sentence at a time with no cross-sentence stitching, so seams are slightly more audible than ElevenLabs.")
-                            .settingsBody(11)
-                            .foregroundStyle(Brand.muted)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
+            .onAppear { hasOldOpenAIKey = !(state.keychain.get(.openAIKey) ?? "").isEmpty }
 
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(text: "Offline fallback")

@@ -39,7 +39,10 @@ final class AppState: ObservableObject {
     let hotkeyFired = PassthroughSubject<HotkeyGesture, Never>()
 
     enum HotkeyGesture {
-        case readLatestOrToggle, readSelection, conversationMode, skipNext, dumpAXTree, pushToTalk
+        case readLatestOrToggle, readSelection, conversationMode, skipNext, pushToTalk
+        #if DEBUG
+        case dumpAXTree
+        #endif
     }
 
     let settings = SettingsStore()
@@ -98,10 +101,10 @@ final class AppState: ObservableObject {
 
     func bootstrap() {
         Log.app.info("Yapper bootstrap")
-        if let saved = (VoicePreset.presets + settings.customVoices)
-            .first(where: { $0.id == settings.activeVoiceID }) {
-            activeVoice = saved
-        }
+        let restored = VoicePreset.restore(savedID: settings.activeVoiceID, customVoices: settings.customVoices)
+        // Saved before the voice changes, so quitting in between can't lose the explanation.
+        if let name = restored.retiredName { settings.retiredVoiceName = name }
+        if restored.voice != activeVoice { activeVoice = restored.voice }
         history.prune(retentionHours: settings.historyRetentionHours)
         dictations.prune(retention: settings.dictationRetention)
         dictations.sweepOrphanAudio()
@@ -782,6 +785,7 @@ final class AppState: ObservableObject {
         }
         hotkeys.onPushToTalkEnded = { [weak self] in self?.voiceInput.endPushToTalk() }
         hotkeys.onPushToTalkCancelled = { [weak self] in self?.voiceInput.cancelPushToTalk() }
+        #if DEBUG
         hotkeys.onDumpAXTree = { [weak self] in
             guard let self else { return }
             self.hotkeyFired.send(.dumpAXTree)
@@ -795,6 +799,7 @@ final class AppState: ObservableObject {
                 Log.ax.error("AX dump failed for \(front?.bundleID ?? "?", privacy: .public)")
             }
         }
+        #endif
         hotkeys.onSkipNext = { [weak self] in
             guard let self else { return }
             self.hotkeyFired.send(.skipNext)
