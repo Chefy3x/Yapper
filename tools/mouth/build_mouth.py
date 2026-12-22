@@ -13,6 +13,8 @@
 #   ... -- <out> --export=Yapper/Resources/mouth.rig --fixtures=YapperTests/Fixtures/Mouth
 import bpy, bmesh, math, sys, os
 from mathutils import Vector
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import detail
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["mouth-out"]
 POS = [a for a in ARGS if not a.startswith("--") or a == "--board"]   # positional: out [track]
@@ -42,10 +44,20 @@ LOOKS["pop"] = {**LOOKS["ref"], "lips": "pop"}
 LOOKS["crooked"] = {**LOOKS["ref"], "teeth_tilt": 1.0, "teeth_fill": 0.9, "teeth_h": 1.0, "teeth_round": 0.2, "teeth_push": 1.0,
                     "teeth_even": False}
 LOOKS["tidy"] = {**LOOKS["crooked"], "teeth_tilt": 0.45, "teeth_fill": 0.95, "teeth_round": 0.34, "teeth_push": 0.4}
+# More detail on ref (tools/mouth/detail.py): ink creases, feathered shadows, a bounce light, sculpted
+# teeth with pen marks, the lip's shadow on the teeth.
+#   carved  ref's own outline and clean teeth, sculpted and inked
+#   snarl   fuller lips with two high peaks and a split lower lip; long tapered teeth that lean in
+#   brush   carved, with painted white highlights
+LOOKS["carved"] = {**LOOKS["ref"], "detail": True, "wave": 0.022, "pillow": 1.0, "arch": 0.03, "mound": 0.05}
+LOOKS["snarl"] = {**LOOKS["carved"], "peaks": 0.12, "cleft": 0.075, "wave": 0.045, "pillow": 1.35, "corner_ext": 0.26, "fangs": True, "lip_ink": 0.062,
+                   "arch": 0.12, "mound": 0.15, "upper_lift": 0.06}
+LOOKS["brush"] = {**LOOKS["carved"], "white": True}
 LOOK_NAME = next((a.split("=", 1)[1] for a in ARGS if a.startswith("--look=")), "ref")
 LOOK = {"corner_ext": 0.08, "bow": 0.19, "ends": 0.45, "lip_ink": 0.045, "teeth": "v1", "tooth_ink": 0.022,
         "teeth_tilt": 1.0, "teeth_fill": 0.9, "teeth_h": 1.0, "teeth_round": 0.2, "teeth_push": 1.0, "teeth_even": False,
-        "jaw_deg": 11.0, "follow_lo": 0.62, "follow_reach": 0.74, "follow_od": (0.24, 0.38), "oval_drop": 0.10, "upper_lift": 0.03, "pitch": 6.0, "yaw": -12.0, "roll": 4.0, "lips": "v1", **LOOKS[LOOK_NAME]}
+        "jaw_deg": 11.0, "follow_lo": 0.62, "follow_reach": 0.74, "follow_od": (0.24, 0.38), "oval_drop": 0.10, "upper_lift": 0.03, "pitch": 6.0, "yaw": -12.0, "roll": 4.0, "lips": "v1",
+        "detail": False, "wave": 0.0, "pillow": 0.0, "peaks": 0.0, "cleft": 0.0, "arch": 0.0, "mound": 0.0, "fangs": False, "white": False, **LOOKS[LOOK_NAME]}
 
 POSES = [
     dict(name="rest",   open=0.0,  width=1.0,  round=0.0, clench=False),
@@ -55,7 +67,7 @@ POSES = [
     dict(name="pucker", open=0.25, width=0.6,  round=1.0, clench=False),
     dict(name="teeth",  open=0.32, width=1.05, round=0.1, clench=True),
 ]
-NS, NT = 72, 14          # grid along the lip, across the lip
+NS, NT = (128, 20) if LOOK["detail"] else (72, 14)          # grid along the lip, across the lip
 WRAP = 0.30              # how far the corners curve back around the face
 
 # ---------- 2D mouth curves (x right, z up), ported from the flat mock ----------
@@ -87,7 +99,7 @@ class Curves:
         kb = self.bot * 1.33
         self.lo_in = cubic((-w, 0), (-w*reach, -kb), (w*reach, -kb), (w, 0))
         lift = self.top
-        peak = lift + 0.30 + 0.03 * p["round"]; bow = lift + LOOK["bow"]; c = self.corner
+        peak = lift + 0.30 + LOOK["peaks"] + 0.03 * p["round"]; bow = lift + LOOK["bow"]; c = self.corner
         pxL, pxR = 0.38 * w, 0.34 * w            # left peak sits wider and higher than the right
         pkL, pkR = peak + 0.025, peak - 0.012
         bx = 0.03 * w                           # the dip is a touch off centre
@@ -97,11 +109,15 @@ class Curves:
                        cubic((pxR, pkR), (pxR + 0.3*w, pkR), (c*0.82, 0.12 + lift), (c, -0.02)))
         bottom = self.bot + 0.41 + 0.04 * p["round"]
         self.lo_out = cubic((-c, -0.02), (-c*0.72, -bottom*1.40), (c*0.52, -bottom*1.24), (c, -0.02))
+        if LOOK["cleft"]:                       # the lower lip splits into two pillows
+            self.lo_out = [(x, y + LOOK["cleft"] * math.exp(-((x - 0.02) / 0.085) ** 2)) for x, y in self.lo_out]
 
 SMIRK = 0.07
 def style(x, z, edge):
     """Hand-made character: the right corner lifts into a smirk, and the outer edge wobbles a little."""
     z += SMIRK * max(0.0, x) ** 2
+    # the line where the lips meet dips under the upper lip's middle and lifts under its peaks
+    z += (1 - edge) * LOOK["wave"] * (0.7 * math.exp(-((x + 0.36) / 0.2) ** 2) + 0.7 * math.exp(-((x - 0.38) / 0.2) ** 2) - math.exp(-((x - 0.02) / 0.15) ** 2))
     z += edge * (0.016 * math.sin(4.3 * x + 0.6) + 0.008 * math.sin(9.7 * x + 2.2))
     return z
 
@@ -131,6 +147,9 @@ def lip_points(cv, upper):
             else:
                 lobes = math.exp(-((x - 0.32) / 0.28) ** 2) + math.exp(-((x + 0.30) / 0.28) ** 2)
                 full = 0.25 * r * (1 + 0.14 * lobes) * (1 - 0.06 * x)
+            if LOOK["pillow"]:                  # rounder forms: two pillows a side, a bead in the upper lip's middle
+                k = LOOK["pillow"]; side = math.exp(-((x - 0.37) / 0.22) ** 2) + math.exp(-((x + 0.37) / 0.22) ** 2)
+                full *= 1 + k * (0.20 * side + (0.10 * math.exp(-(x / 0.10) ** 2) if upper else -0.07 * math.exp(-((x - 0.02) / 0.11) ** 2)))
             fr.append((x, wrap(x) - full * prof, z))
             bk.append((x, wrap(x) + 0.05 * prof, z))
         front.append(fr); back.append(bk)
@@ -337,6 +356,24 @@ m_hold = bpy.data.materials.new("Skin"); m_hold.use_nodes = True
 _nt = m_hold.node_tree; _nt.nodes.clear()
 _nt.links.new(_nt.nodes.new("ShaderNodeHoldout").outputs[0], _nt.nodes.new("ShaderNodeOutputMaterial").inputs[0])
 
+# ---------- detail materials ----------
+SUN = tuple(Vector((-0.35, -0.8, 1.0)).normalized())         # towards the sun
+BOUNCE = tuple(Vector((0.62, -0.42, -0.66)).normalized())    # light coming back up from below
+rim_map = None
+if LOOK["detail"]:
+    white = LOOK["white"]; GOLD = 5
+    rim_map = bpy.data.images.new("Rim", 256, 1, alpha=False, float_buffer=True); rim_map.colorspace_settings.name = "Non-Color"
+    RIG = bpy.data.objects.new("Mouth", None)
+    LIP_BANDS = [(0, srgb(0x8C1612)), (0.060, srgb(0xB9231C)), (0.150, srgb(0xE8392B)), (0.268, srgb(0xF4573F))]
+    lip_mat = lambda n, up: detail.painted(n, LIP_BANDS, SUN, detail.lip_paint(up, white, LOOK["fangs"]).image(n), ink=srgb(0x2A0808),
+                                           light=srgb(0xFFF6EE) if white else srgb(0xFF8468), bounce=(BOUNCE, 0.93, srgb(0xC22A20)))
+    m_lip_up, m_lip = lip_mat("LipUpper", True), lip_mat("LipLower", False)
+    shadow = dict(rig=RIG, rim=rim_map)
+    m_tooth = detail.painted("Tooth", [(0, srgb(0xB9A67C)), (0.075, srgb(0xDDD0A9)), (0.14, srgb(0xF9F3E0))], SUN,
+                             detail.tooth_paint().image("Tooth"), ink=srgb(0x3A2C1C), light=srgb(0xFFFFFF), lip_shade=(0.07, srgb(0xC4B48E)), **shadow)
+    m_metal = detail.painted("Gold", [(0, srgb(0x7A4E0E)), (0.09, srgb(0xC58A1D)), (0.17, srgb(0xF2BE3A)), (0.30, srgb(0xFFEFB0))], SUN,
+                             detail.tooth_paint(GOLD).image("Gold"), lip_shade=(0.075, srgb(0x8A5A12)), **shadow)
+
 def outline(ob, thick, mats):
     for m in mats: ob.data.materials.append(m)
     ob.data.materials.append(m_ink)
@@ -353,8 +390,9 @@ def outward(ob):
 
 # ---------- scene ----------
 from mathutils import Matrix
-for o in list(bpy.data.objects): bpy.data.objects.remove(o)
-rig = bpy.data.objects.new("Mouth", None); bpy.context.collection.objects.link(rig)
+for o in list(bpy.data.objects):
+    if not (LOOK["detail"] and o == RIG): bpy.data.objects.remove(o)
+rig = RIG if LOOK["detail"] else bpy.data.objects.new("Mouth", None); bpy.context.collection.objects.link(rig)
 rest = Curves(POSES[0])
 
 def lens_mesh(name, upper):
@@ -533,6 +571,16 @@ for ob in (upper_lip, lower_lip, skin_up, skin_lo, cav): armature_first(ob)
 # teeth, tucked: the upper front teeth's edges sit just below the lip line (they peek only when the
 # lips part), the lower teeth stand behind the upper ones (overbite) and hide behind the lower lip
 def tooth(name, x, z_top, width, height, tilt, depth_y, mat, upper=True):
+    if LOOK["detail"]:
+        cell = int(name[-1]); f = LOOK["fangs"]
+        ob = detail.tooth_mesh(name, width, height, cell, neck=0.66 if f else 0.80, tip=0.42 if f else 0.30, upper=upper)
+        ob.location = (x, depth_y, z_top); ob.rotation_euler = (0, math.radians(tilt), math.atan(2 * WRAP * x) * 0.9)
+        bpy.context.view_layer.update(); ob.data.transform(ob.matrix_basis); ob.matrix_basis.identity()
+        ob.data.materials.append(mat); ob.data.materials.append(m_ink)
+        sol = ob.modifiers.new("Outline", "SOLIDIFY"); sol.thickness = LOOK["tooth_ink"] * 0.85; sol.offset = 1; sol.use_flip_normals = True
+        sol.use_rim = False; sol.material_offset = 1
+        ob.parent = rig
+        return ob
     bpy.ops.mesh.primitive_cube_add(size=1)
     ob = bpy.context.active_object; ob.name = name
     ob.scale = (width, 0.12, height); bpy.ops.object.transform_apply(scale=True)
@@ -556,6 +604,10 @@ if LOOK["teeth"] == "big":
     span = 1.95; tot = sum(widths); x = -span / 2
     tilts = [-6, 4, -3, 5, -4, 6, -5, 3]; drops = [-0.03, 0.01, 0.05, 0.08, 0.03, 0.06, 0.0, -0.03]
     if even: drops = [-0.02, 0.0, 0.02, 0.03, 0.03, 0.02, 0.0, -0.02]
+    if K["fangs"]:                              # tapered, leaning in to the middle, longest under the lip's peaks
+        widths = [0.62, 0.82, 1.08, 1.10, 1.12, 1.12, 0.84, 0.62]
+        tilts = [130, 95, 60, 25, -20, -65, -95, -130]; drops = [-0.04, 0.01, 0.09, 0.03, 0.045, 0.085, 0.01, -0.04]
+        tot = sum(widths); span = 1.84; x = -span / 2
     for i, wv in enumerate(widths):
         tw = span * wv / tot; cx = x + tw / 2
         t = tooth(f"UpperTooth{i}", cx, 0.38, tw * K["teeth_fill"], (0.58 + drops[i] - 0.14 * abs(cx)) * K["teeth_h"],
@@ -565,6 +617,8 @@ if LOOK["teeth"] == "big":
     lspan = 1.6; ltot = sum(lw); x = -lspan / 2
     ltilt = [8, -6, 5, -9, 6, -5, 7]; ldrop = [-0.02, 0.03, -0.03, 0.04, 0.0, 0.03, -0.02]
     if even: ldrop = [0.0] * 7
+    if K["fangs"]: ltilt = [-110, -75, -40, 10, 45, 80, 110]; ldrop = [-0.03, 0.01, 0.0, 0.03, 0.0, 0.015, -0.03]
+    if K["fangs"]: lspan = 1.5; x = -lspan / 2
     lpush = [0.0, -0.025, 0.02, -0.03, 0.025, -0.02, 0.0]          # crowded: some stand forward
     for i, wv in enumerate(lw):
         tw = lspan * wv / ltot; cx = x + tw / 2
@@ -626,7 +680,7 @@ gum_upper = gum_band("GumUpper", 0.95, 0.35, 0.26, 0.05, 1.1)
 TONGUE_STROKES = [(0.25, 0.60, 0.93, 0.0)]          # the centre line, in the sphere's (u, v): u 0.25 faces the camera
 m_tongue2 = matte("Tongue2", srgb(0xA8303A), srgb(0xF06A66), srgb(0xFF9C90), 0.12, 0.25,
                   strokes=TONGUE_STROKES, stroke_col=srgb(0xB3343C))
-bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=1)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=96 if LOOK["detail"] else 32, ring_count=48 if LOOK["detail"] else 16, radius=1)
 tongue = bpy.context.active_object; tongue.name = "Tongue"
 tongue.data.uv_layers[0].name = "st"                 # the materials read their strokes from "st"
 tongue.scale = (0.72, 0.06, 0.36); tongue.location = (0, 0.555, 0.10)
@@ -637,6 +691,13 @@ for v in tongue.data.vertices:
         v.co.y += 0.02 * math.exp(-(x / 0.06) ** 2) * min(1.0, max(0.0, (z + 0.1) / 0.3))
     v.co.y += wrap(x) * 0.8                                          # follow the curve of the face
     v.co.z -= 0.07 * math.exp(-(x / 0.10) ** 2) * max(0.0, z - 0.1) / 0.4
+if LOOK["detail"]:
+    uvl = tongue.data.uv_layers["st"]
+    for l in tongue.data.loops:
+        c = tongue.data.vertices[l.vertex_index].co; uvl.data[l.index].uv = ((c.x + 0.72) / 1.44, (c.z + 0.26) / 0.72)
+    m_tongue2 = detail.painted("Tongue2", [(0, srgb(0x8E2430)), (0.085, srgb(0xC9434B)), (0.15, srgb(0xEF6A67)), (0.262, srgb(0xFF978B))], SUN,
+                               detail.tongue_paint(LOOK["white"]).image("Tongue2"), ink=srgb(0x7A1E28),
+                               light=srgb(0xFFF6EE) if LOOK["white"] else srgb(0xFFB9AC), lip_shade=(0.13, srgb(0xA5303A)), **shadow)
 ink_shell(tongue, m_tongue2); tongue.parent = rig
 for p in tongue.data.polygons: p.use_smooth = True
 for ob in lower_teeth + [tongue, gum_lower]: rigid(ob, "jaw"); armature_first(ob)
@@ -727,6 +788,9 @@ def anat_targets(J=0.0, wide=0.0, pucker=0.0, funnel=0.0, part=0.0, close=0.0, s
             off.z -= (0.0 if outer else 0.02) * f_
             off.y += (0.03 if outer else 0.06) * f_
             if not outer: sz *= 1 - 0.25 * f_; sy *= 1 - 0.3 * f_
+        # opening: the upper lip arches under its two peaks and the lower lip keeps a rise in its middle
+        if top: off.z += k_edge * LOOK["arch"] * math.exp(-((abs(s_ - 0.5) - 0.16) / 0.10) ** 2) * sm(0.05, 0.7, J) * (1 - close)
+        if bot: off.z += k_edge * LOOK["mound"] * math.exp(-((s_ - 0.5) / 0.09) ** 2) * sm(0.05, 0.6, J) * (1 - close)
         off += slideV * FOLLOW[name] / 0.72
         # an O, as a real mouth makes it: the lip edge settles onto a round hole and the outer edge onto
         # a ring around it, so the top lip covers the top teeth, the bottom lip rides up over the
@@ -754,6 +818,27 @@ def apply_targets(tg, smear=None):
         R = about(HINGE, Matrix.Rotation(ang, 4, "X"))
         pbs[name].matrix = Matrix.Translation(Vector((ox, oy, oz))) @ R @ S @ bones[name].matrix_local
     bpy.context.view_layer.update()
+    if rim_map: update_rim()
+
+RIM_X = 2.6                                   # the rim map covers this much of x, centred
+def update_rim():
+    """The upper lip's bent edge as a height for each x: the shadow it throws on the teeth follows it."""
+    import numpy as np
+    bones = arm.data.bones; pbs = arm.pose.bones
+    M = {n: pbs[n].matrix @ bones[n].matrix_local.inverted() for n in UP_IN}
+    pts = []
+    for k in range(65):
+        p = rim(True, k / 64); q = Vector((0, 0, 0))
+        for n, w in ring_w(UP_IN, UP_OUT, k / 64, 0.0).items():
+            if w > 0: q += w * (M[n] @ p)
+        pts.append((q.x, q.z))
+    ends = (min(p[0] for p in pts), max(p[0] for p in pts))
+    for t in upper_teeth + lower_teeth:           # a small round mouth: side teeth wholly past the corners are behind the cheeks
+        cx = sum(v.co.x for v in t.data.vertices) / len(t.data.vertices); t.hide_render = not ends[0] < cx < ends[1]
+    pts.sort(); xs = (np.arange(256) + 0.5) / 256 * RIM_X - RIM_X / 2
+    z = np.interp(xs, [p[0] for p in pts], [p[1] for p in pts]).astype(np.float32)
+    px = np.ones((256, 4), np.float32); px[:, :3] = z[:, None]
+    rim_map.pixels.foreach_set(px.ravel()); rim_map.update()
 
 ARKIT_JAW_FULL = 0.32
 def from_arkit(ch):
